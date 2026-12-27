@@ -13,6 +13,18 @@ Real-time Tokyo train departure board for Raspberry Pi + Adafruit PiTFT 2.8" (32
 - **Pi display** — direct `/dev/fb0` framebuffer rendering via Pillow, no X11/SDL required
 - **Touch input** — capacitive touchscreen support for navigation on Pi
 
+## Screenshots
+
+Captured from the Pi's 320×240 screen, showing live ODPT data.
+
+| Station | Line |
+|---|---|
+| ![Station board for Shibuya](docs/screenshots/pi-station.png) | ![Trains on the Yamanote line](docs/screenshots/pi-line.png) |
+
+| Loop: map | Loop: next stops | Loop: light theme |
+|---|---|---|
+| ![Yamanote loop map with the tracked train](docs/screenshots/pi-loop-map.png) | ![Next five stops with transfers](docs/screenshots/pi-loop-strip.png) | ![Loop map in the light theme](docs/screenshots/pi-loop-map-light.png) |
+
 ## Architecture
 
 ```
@@ -124,6 +136,12 @@ home-screen widget:
   next departures for one station (refreshes every 5 minutes, or on tap) or one train on
   the **Yamanote loop** (about once a minute while the phone is awake). It's configured
   independently of the app: pick a backend URL, station and mode when you place it.
+
+| Widget: map | Widget: next stops | App |
+|---|---|---|
+| ![Loop widget showing the map](docs/screenshots/android-widget-map.png) | ![Loop widget showing the next stops](docs/screenshots/android-widget-strip.png) | <img src="docs/screenshots/android-app-loop.png" alt="Loop mode in the Android app" width="220"> |
+
+Screenshots show demo data (marked DEMO), which is what you get without ODPT keys.
 
 ### CI builds
 
