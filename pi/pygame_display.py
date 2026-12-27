@@ -933,7 +933,7 @@ def draw_picker(draw):
     draw.rectangle([0, HERO_TOP, SCREEN_W, FOOTER_Y], fill=(4,4,4))
     draw.line([0, HERO_TOP+13, SCREEN_W, HERO_TOP+13], fill=BORDER)
     title = "SELECT STATION" if state["picker_type"] == "station" else "SELECT LINE"
-    draw.text((4, HERO_TOP+2), title, font=get_font("xs"), fill=(60,60,60))
+    draw.text((4, HERO_TOP+1), title, font=get_font("xxs"), fill=(90,90,90))
 
     results = state["picker_results"]
     scroll  = state["picker_scroll"]
@@ -997,11 +997,11 @@ def draw_picker(draw):
             if is_cursor:
                 draw.rounded_rectangle([rx, row_y, rx+col_w-3, row_y+row_h-2],
                                        radius=2, outline=YELLOW)
-            bw = draw_badge(draw, rx+4, row_y+5, item["code"],
+            bw = draw_badge(draw, rx+4, row_y+1, item["code"],
                             item["color"], item["text_color"], item["shape"], 18)
             short = item.get("short", item["code"])[:7]
-            draw_text(draw, rx+4, row_y+26, short, f_xs,
-                      WHITE if is_cursor else DIM, max_w=col_w-8)
+            draw_text(draw, rx+4, row_y+19, short, f_xs,
+                      WHITE if is_cursor else (150,150,150), max_w=col_w-8)
 
 FOOTER_BUTTONS = [("STN", "station"), ("LINE", "line"), ("LOOP", "loop"), ("PICK", "pick")]
 
