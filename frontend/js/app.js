@@ -154,7 +154,12 @@ const app = (() => {
     connectWS();
     selectStation(currentStation);
     buildDevControls();
-    // #loop / #loop-strip open loop mode directly (handy for previews)
+    window.addEventListener('hashchange', openFromHash);
+    openFromHash();
+  }
+
+  // #loop / #loop-strip open loop mode directly (the Android widget links here)
+  function openFromHash() {
     if (location.hash.startsWith('#loop')) {
       if (location.hash === '#loop-strip') holdLoopView('strip');
       setMode('loop');
@@ -654,13 +659,15 @@ const app = (() => {
       tick: loopTick,
       bodyEn: Math.floor(loopTick / LOOP_BODY_TICKS) % 4 >= 2,
       lines: allLines,
-      wipe: view === 'strip' && loopShownView !== 'strip',
+      wipe: view !== 'map' && loopShownView !== view,
       theme: loopTheme,
     });
     loopShownView = loopSnap ? view : null;
   }
 
   function currentLoopView() {
+    const box = document.getElementById('loop-svg').getBoundingClientRect();
+    if (box.height > box.width * 1.1) return 'both';   // phones: no need to alternate
     if (loopHeldView && Date.now() < loopHoldUntil) return loopHeldView;
     return Math.floor(loopTick / LOOP_BODY_TICKS) % 2 ? 'strip' : 'map';
   }
@@ -672,8 +679,9 @@ const app = (() => {
 
   // Header: light/dark. Anywhere else: map/strip.
   function tapLoop(ev) {
-    const box = document.getElementById('loop-svg').getBoundingClientRect();
-    if ((ev.clientY - box.top) / box.height * LoopView.H < LoopView.HEAD_H) toggleLoopTheme();
+    const svg = document.getElementById('loop-svg');
+    const y = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse()).y;
+    if (y < LoopView.HEAD_H) toggleLoopTheme();
     else toggleLoopView();
   }
 

@@ -6,6 +6,7 @@
  *   view:   'map'   — fixed two-row loop; the train moves around it
  *           'strip' — curved band with the next five stops + transfers,
  *                     mirrored for the outer loop
+ *           'both'  — map above strip, for tall screens (320×378)
  *   tick:   header language step (kana → kanji → English; no kana when stopped)
  *   bodyEn: English body labels (the real display alternates these separately)
  *   wipe:   animate the strip's band from grey to green
@@ -176,7 +177,7 @@ const LoopView = (() => {
     const [mx, my] = slotXY(ts), [ax, ay] = slotXY(ts + 0.02 * slotDir), [bx, by] = slotXY(ts - 0.02 * slotDir);
     const ang = Math.atan2(ay - by, ax - bx) * 180 / Math.PI;
     s += trainMarker(mx, my, ang, stopped ? 7 : TRACK / 2, stopped);
-    return s + note(en, 6, 'start');
+    return s;
   }
 
   // ── Follow strip ──────────────────────────────────────────────────────────
@@ -259,15 +260,21 @@ const LoopView = (() => {
 
   function render(svg, snap, {view = 'map', tick = 0, bodyEn = false, lines = [], wipe = false, theme = 'light'} = {}) {
     th = THEMES[theme] || THEMES.light;
+    const body = H - HEAD_H, height = view === 'both' ? H + body : H;
+    svg.setAttribute('viewBox', `0 0 ${W} ${height}`);
+    svg.style.background = th.body;                 // letterbox matches the scene
     if (!snap || !snap.tracked) {
-      svg.innerHTML = bodyBg() + txt(160, 120, 'No Yamanote train data', 10, '#666', {anchor: 'middle'});
+      svg.innerHTML = txt(160, 120, 'No Yamanote train data', 10, '#666', {anchor: 'middle'});
       return;
     }
     // Body first: the header covers the top of the band
-    svg.innerHTML = bodyBg() + (view === 'map' ? mapView(snap, bodyEn) : stripView(snap, bodyEn, lines, wipe)) + header(snap, tick);
+    const strip = view === 'map' ? '' : stripView(snap, bodyEn, lines, wipe);
+    svg.innerHTML = (view === 'both' ? `<g transform="translate(0,${body})">${strip}</g>` : strip)
+      + (view === 'strip' ? '' : (view === 'both' ? bodyBg() : '') + mapView(snap, bodyEn) + (view === 'map' ? note(bodyEn, 6, 'start') : ''))
+      + header(snap, tick);
     const anim = svg.querySelector('animate');
     if (anim) anim.beginElement();
   }
 
-  return { render, HEAD_H, H };
+  return { render, HEAD_H };
 })();
