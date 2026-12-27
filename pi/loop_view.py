@@ -213,7 +213,6 @@ def _map(c, snap, en):
         d = -1.5 if up > 0 else 1.5
         c.line([(x - h, CY - d), (x, CY + d), (x + h, CY - d)], WHITE, 1.2)
 
-    shown = [e["idx"] for e in t["etas"] if e["min"] <= MAX_MIN]
     for i, station in enumerate(st):
         slot = (N - i) % N
         top, (x, y), bold = slot >= 15, _slot_xy(slot), station["code"] in MAJOR
@@ -231,9 +230,6 @@ def _map(c, snap, en):
             c.text(x, y + 3, eta[i], 8.5, INK, True, "m")
         else:
             c.circle(x, y, 2.4, c.th["chip"])
-    if shown:
-        x, y = _slot_xy((N - shown[-1]) % N)
-        c.text(x + DX / 2, y + 5, "(min)" if en else "(分)", 4, INK, anchor="m")
     _note(c, en, 6, "l")
 
     ts = (N - t["next_idx"]) % N - (0 if stopped else 0.5 * slot_dir)
@@ -289,7 +285,7 @@ def _strip(c, snap, en, lines, line_ja, band):
             c.circle(x, cy, r, YELLOW if k == 0 else c.th["chip"])
             c.text(x, cy + r * 0.45, e["min"], r * 1.25, INK, True, "m")
             if k == len(ROWS) - 1:
-                c.text(x + 7.5, cy + 2, "(min)" if en else "(分)", 4.5, INK)
+                c.text(x + 8.5, cy + 2.5, "(min)" if en else "(分)", 7, INK)
         bs, lx = f * 0.85, _outer_x(cy) + 5
         _jy_badge(c, W - lx - bs if flip else lx, cy - bs * 0.56, station["code"], bs)
         nx = lx + bs + 3
