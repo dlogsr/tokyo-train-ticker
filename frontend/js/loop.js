@@ -1,101 +1,112 @@
-/* Loop mode — JR "Train Channel" style in-train display for the Yamanote line.
+/* Loop mode — JR E235 in-train display for the Yamanote line.
  *
- * Pure rendering: LoopView.render(svg, snapshot, {view, lang, lines}) draws a
- * 320×220 scene into an <svg>. Coordinates are fixed pixels so the Pi's pygame
- * renderer can mirror them one-to-one.
- *   view: 'map'   — two-row loop with minutes to each upcoming station
- *         'strip' — curved band with the next four stops + transfers
- *   lang: 0 kanji · 1 kana · 2 English (cycles like the real display)
+ * Pure rendering: LoopView.render(svg, snapshot, opts) draws a 320×220 scene
+ * into an <svg>. Coordinates are fixed pixels so the Pi's renderer can mirror
+ * them one-to-one.
+ *   view:   'map'   — fixed two-row loop; the train moves around it
+ *           'strip' — curved band with the next five stops + transfers,
+ *                     mirrored for the outer loop
+ *   tick:   header language step (kana → kanji → English; no kana when stopped)
+ *   bodyEn: English body labels (the real display alternates these separately)
+ *   wipe:   animate the strip's band from grey to green
  */
 const LoopView = (() => {
-  const W = 320, H = 220, HEAD_H = 62;
-  const GREEN = '#62b33a', DARK_GREEN = '#3f8a22', RED = '#b8202e', INK = '#1c2026';
-  const N = 30, TRAIN_SLOT = 11;   // next stop sits 4th from the left on the bottom row
-  const JA_FONT = "'Noto Sans JP', sans-serif";
+  const W = 320, H = 220, HEAD_H = 62, N = 30;
+  const GREEN = '#62b33a', DARK_GREEN = '#3f8a22', GREY = '#8b9098', RED = '#8e1420';
+  const YELLOW = '#f7b519', INK = '#1c2026';
+  const FONT = "'Noto Sans', 'Noto Sans JP', sans-serif";   // Noto Sans JP lacks ō/ū
+  const MAJOR = new Set(['JY01', 'JY05', 'JY13', 'JY17', 'JY20', 'JY25']);
+  const MAX_MIN = 30;                       // beyond this the map shows plain dots
+  const BADGE_CODE = {JH: 'JS'};            // app code → official Shonan-Shinjuku symbol
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const _ctx = document.createElement('canvas').getContext('2d');
+  function textW(text, size, weight = 700) {
+    _ctx.font = `${weight} ${size}px ${FONT}`;
+    return _ctx.measureText(text).width;
+  }
   function fitSize(text, maxW, size, weight = 700) {
-    _ctx.font = `${weight} ${size}px ${JA_FONT}`;
-    const w = _ctx.measureText(text).width;
-    return w > maxW ? Math.floor(size * maxW / w) : size;
+    const w = textW(text, size, weight);
+    return w > maxW ? Math.floor(size * maxW / w * 2) / 2 : size;
   }
-  const txt = (x, y, s, size, fill, extra = '') =>
-    `<text x="${x}" y="${y}" font-family="${JA_FONT}" font-size="${size}" fill="${fill}" ${extra}>${esc(s)}</text>`;
+  const txt = (x, y, s, size, fill, {bold = false, anchor = 'start', extra = ''} = {}) =>
+    `<text x="${x}" y="${y}" font-family="${FONT}" font-size="${size}" fill="${fill}" font-weight="${bold ? 700 : 400}" text-anchor="${anchor}" ${extra}>${esc(s)}</text>`;
 
-  function stationName(st, lang) {
-    return lang === 0 ? st.name_ja : lang === 1 ? st.name_kana : st.name_en;
-  }
+  // Two-kanji names are spread out: 神 田
+  const spread = name => [...name].length === 2 ? [...name].join('　') : name;
 
-  function stepsAhead(from, to, dir) {
-    const step = dir === 'inner' ? 1 : -1;
-    return (((to - from) * step) % N + N) % N;
+  function jyBadge(x, y, code, size) {
+    const w = size, h = size * 1.12;
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${size * 0.13}" fill="#fff" stroke="${GREEN}" stroke-width="${size * 0.1}"/>`
+      + txt(x + w / 2, y + h * 0.43, 'JY', size * 0.36, INK, {bold: true, anchor: 'middle'})
+      + txt(x + w / 2, y + h * 0.87, code.slice(2), size * 0.47, INK, {bold: true, anchor: 'middle'});
   }
 
   // ── Header ────────────────────────────────────────────────────────────────
 
-  function header(snap, lang) {
-    const t = snap.tracked, st = snap.stations;
-    const next = st[t.next_idx];
-    const stopped = t.to_idx === null;
+  const LABELS = {
+    kana:  {next: 'つぎは', arriving: 'まもなく', stopped: 'ただいま'},
+    kanji: {next: '次は',   arriving: 'まもなく', stopped: 'ただいま'},
+    en:    {next: 'Next',   arriving: 'Arriving at', stopped: 'Now stopping at'},
+  };
+
+  function header(snap, tick) {
+    const t = snap.tracked, st = snap.stations, next = st[t.next_idx];
+    const seq = t.phase === 'stopped' ? ['kanji', 'en'] : ['kana', 'kanji', 'en'];
+    const lang = seq[tick % seq.length];
     const bound = t.bound_for.map(i => st[i]);
-    let s = `<defs><linearGradient id="tcHead" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#4a4d51"/><stop offset="1" stop-color="#2b2d30"/></linearGradient></defs>
-      <rect width="${W}" height="${HEAD_H}" fill="url(#tcHead)"/>`;
+    let s = `<rect width="${W}" height="${HEAD_H}" fill="#2c2f2d"/>`;
 
-    // Bound for (left block)
-    if (lang === 2) {
-      s += txt(5, 18, 'Bound for', 7, '#b9bcc2');
-      bound.forEach((b, i) => { s += txt(5, 31 + i * 12, b.name_en + (i < bound.length - 1 ? ' &' : ''), fitSize(b.name_en + ' &', 78, 10), '#fff', 'font-weight="700"'); });
+    if (lang === 'en') {
+      s += txt(5, 27, 'Bound for', 7, '#aeb1b0');
+      bound.forEach((b, i) => {
+        const line = b.name_en + (i < bound.length - 1 ? ' &' : '');
+        s += txt(5, 39 + i * 12, line, fitSize(line, 78, 10.5, 400), '#fff');
+      });
     } else {
-      const j = bound.map(b => b.name_ja).join('・');
-      s += txt(5, 30, j, fitSize(j, 78, 13), '#fff', 'font-weight="700"');
-      s += txt(82, 44, '方面', 8, '#d8dadd', 'text-anchor="end"');
+      const line = bound.map(b => b.name_ja).join('・');
+      s += txt(82, 40, line, fitSize(line, 78, 15, 400), '#fff', {anchor: 'end'});
+      s += txt(82, 53, '方面', 8.5, '#fff', {anchor: 'end'});
     }
+    s += `<rect x="86" y="4" width="11" height="${HEAD_H - 8}" fill="${GREEN}"/>`;
 
-    // Line colour bar
-    s += `<rect x="86" y="5" width="6" height="${HEAD_H - 10}" fill="${GREEN}"/>`;
+    s += txt(102, 14, LABELS[lang][t.phase], 10.5, '#fff');
+    if (next.abbr) s += txt(115, 25, next.abbr, 8.5, '#fff', {bold: true, anchor: 'middle'});
+    s += jyBadge(103, 29, next.code, 24);
 
-    // Next / now stopping at + station code + number badge
-    const label = lang === 2 ? (stopped ? 'Now stopping at' : 'Next') : (stopped ? 'ただいま' : 'つぎは');
-    s += txt(98, 13, label, fitSize(label, 50, 9), '#fff', 'font-weight="700"');
-    s += txt(110, 24, next.abbr, 8, '#fff', 'font-weight="700" text-anchor="middle"');
-    s += `<rect x="98" y="27" width="24" height="27" rx="3" fill="#fff" stroke="${GREEN}" stroke-width="2.5"/>`;
-    s += txt(110, 38, 'JY', 7.5, INK, 'font-weight="700" text-anchor="middle"');
-    s += txt(110, 50, next.code.slice(2), 11, INK, 'font-weight="700" text-anchor="middle"');
+    const name = lang === 'en' ? next.name_en : lang === 'kana' ? next.name_kana : spread(next.name_ja);
+    s += txt(224, 54, name, fitSize(name, 182, lang === 'en' ? 31 : 33), '#fff', {bold: true, anchor: 'middle'});
 
-    // Big station name
-    const name = stationName(next, lang);
-    const size = fitSize(name, 186, lang === 2 ? 26 : 30);
-    s += txt(130, 52, name, size, '#fff', 'font-weight="700"');
-
-    // Clock (JST) + train number / delay
     const clk = new Date().toLocaleTimeString('ja-JP', {timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit'});
-    s += txt(316, 12, clk, 10, '#e6e7e9', 'text-anchor="end"');
+    s += txt(262, 14, clk, 11, '#e6e7e9', {anchor: 'end'});
     const delay = t.delay_min > 0 ? ` +${t.delay_min}m` : '';
-    s += txt(316, 22, `${snap.demo ? 'DEMO ' : ''}${t.train_number}${delay}`, 6.5, t.delay_min > 0 ? '#ffb347' : '#9a9da3', 'text-anchor="end"');
+    s += txt(316, 11, `${snap.demo ? 'DEMO ' : ''}${t.train_number}${delay}`, 7, t.delay_min > 0 ? '#ffb347' : '#a5a8a7', {anchor: 'end'});
     return s;
   }
 
-  function bodyBg() {
-    return `<defs><linearGradient id="tcBody" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#eef0f4"/><stop offset="1" stop-color="#d6dae2"/></linearGradient></defs>
-      <rect y="${HEAD_H}" width="${W}" height="${H - HEAD_H}" fill="url(#tcBody)"/>`;
+  const bodyBg = () => `<rect y="${HEAD_H}" width="${W}" height="${H - HEAD_H}" fill="#eceef6"/>`;
+
+  // Points along +x before rotation. Moving: blinking chevron. Stopped: pentagon with a dot.
+  function trainMarker(x, y, angleDeg, half, stopped) {
+    const h = half, g = `<g transform="translate(${x},${y}) rotate(${angleDeg})">`;
+    if (stopped) {
+      return `${g}<polygon points="${-h},${-h} ${h * 0.6},${-h} ${h * 1.3},0 ${h * 0.6},${h} ${-h},${h}" fill="${RED}" stroke="#fff" stroke-width="1"/>
+        <circle r="${h * 0.32}" fill="#fff"/></g>`;
+    }
+    return `${g}<polygon class="loop-blink" points="${-h * 0.7},${-h} ${h * 0.1},${-h} ${h * 0.7},0 ${h * 0.1},${h} ${-h * 0.7},${h} ${-h * 0.1},0" fill="${RED}"/></g>`;
   }
 
-  function trainMarker(x, y, angleDeg, scale = 1) {
-    // Red pentagon "train" pointing along the direction of travel
-    const p = [[-7, -5], [3, -5], [8, 0], [3, 5], [-7, 5]].map(([a, b]) => `${a * scale},${b * scale}`).join(' ');
-    return `<g transform="translate(${x},${y}) rotate(${angleDeg})">
-      <polygon points="${p}" fill="${RED}" stroke="#fff" stroke-width="1.2"/></g>`;
-  }
+  const note = (en, x, anchor) => txt(x, 217, en
+    ? 'Transfer and waiting times are not included. Times may differ by train.'
+    : 'のりかえ、待合せ時間は含まれません。電車により多少時間が異なります。', 5, '#4a4f58', {anchor});
 
   // ── Loop map ──────────────────────────────────────────────────────────────
 
-  const XL = 22, XR = 298, T = 116, B = 146, CY = (T + B) / 2, R = (B - T) / 2;
-  const DX = (XR - XL) / 14;
+  const XL = 24, XR = 296, T = 121, B = 149, CY = (T + B) / 2, R = (B - T) / 2;
+  const DX = (XR - XL) / 14, TRACK = 11;
 
-  // Slot 0..14: bottom row right→left; 15..29: top row left→right; ends are semicircles.
+  // Slot 0..14: bottom row right→left (Tokyo…Shinjuku); 15..29: top row left→right
+  // (Shin-Okubo…Kanda). The ends are semicircles.
   function slotXY(s) {
     s = ((s % N) + N) % N;
     if (s <= 14) return [XR - s * DX, B];
@@ -104,116 +115,149 @@ const LoopView = (() => {
     const a = -Math.PI / 2 + (s - 29) * Math.PI;
     return [XR + R * Math.cos(a), CY + R * Math.sin(a)];
   }
+  const slotOf = idx => (N - idx) % N;
 
-  function verticalLabel(x, yEdge, label, up) {
-    // Stack kanji vertically; long names split into two columns.
-    const chars = [...label.replace(/ー/g, '｜')];
+  function verticalLabel(x, yEdge, name, up, bold) {
+    // Kanji stacked vertically; long names take two columns, read right to left.
+    const chars = [...name.replace(/ー/g, '｜')];
     const cols = chars.length > 5 ? [chars.slice(0, 2), chars.slice(2)] : [chars];
-    const size = chars.length > 5 ? 6.2 : 8.5, step = size + 0.6;
-    let s = '';
-    cols.forEach((col, ci) => {
-      const cx = x + (cols.length === 1 ? 0 : (ci === 0 ? -4 : 4));
-      col.forEach((ch, k) => {
+    const size = cols.length > 1 ? 6.2 : 9, step = size + 0.4;
+    return cols.map((col, ci) => {
+      const cx = x + (cols.length === 1 ? 0 : ci === 0 ? 4 : -3.5);
+      return col.map((ch, k) => {
         const y = up ? yEdge - (col.length - k - 1) * step : yEdge + (k + 1) * step - 1;
-        s += txt(cx, y, ch, size, INK, 'font-weight="700" text-anchor="middle"');
-      });
-    });
-    return s;
+        return txt(cx, y, ch, size, INK, {bold, anchor: 'middle'});
+      }).join('');
+    }).join('');
   }
 
-  function mapView(snap) {
-    const t = snap.tracked, st = snap.stations;
-    const eta = new Map(t.etas.map(e => [e.idx, e.min]));
-    const ahead = i => stepsAhead(t.next_idx, i, t.direction);
-    const slotOf = i => (TRAIN_SLOT + ahead(i)) % N;
-    let s = `<rect x="${XL - R}" y="${T}" width="${XR - XL + 2 * R}" height="${B - T}" rx="${R}" fill="none" stroke="${GREEN}" stroke-width="10"/>`;
-    s += `<rect x="${XL - R + 5}" y="${T + 5}" width="${XR - XL + 2 * R - 10}" height="${B - T - 10}" rx="${R - 5}" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="1"/>`;
+  function diagonalLabel(x, yEdge, name, up, bold) {
+    const y = up ? yEdge : yEdge + 4;
+    return txt(0, 0, name, fitSize(name, 54, 7.5, bold ? 700 : 400), INK,
+      {bold, anchor: up ? 'start' : 'end', extra: `transform="translate(${x + (up ? 1 : 3)},${y}) rotate(-60)"`});
+  }
 
+  function mapView(snap, en) {
+    const t = snap.tracked, st = snap.stations, stopped = t.phase === 'stopped';
+    const eta = new Map(t.etas.map(e => [e.idx, e.min]));
+    const slotDir = t.direction === 'inner' ? -1 : 1;
+    let s = `<rect x="${XL - R}" y="${T}" width="${XR - XL + 2 * R}" height="${B - T}" rx="${R}" fill="none" stroke="${GREEN}" stroke-width="${TRACK}"/>`;
+
+    // White notches at both ends point the way the train runs
+    [[XL - R, slotDir], [XR + R, -slotDir]].forEach(([x, up]) => {
+      const d = up > 0 ? -3 : 3;
+      s += `<polyline points="${x - TRACK / 2},${CY - d / 2} ${x},${CY + d / 2} ${x + TRACK / 2},${CY - d / 2}" fill="none" stroke="#fff" stroke-width="1.2"/>`;
+    });
+
+    const lastMin = t.etas.filter(e => e.min <= MAX_MIN).slice(-1)[0];
     st.forEach((station, i) => {
-      const slot = slotOf(i);
-      const [x, y] = slotXY(slot);
-      const top = slot >= 15;
-      s += verticalLabel(x, top ? T - 9 : B + 9, station.name_ja, top);
+      const slot = slotOf(i), top = slot >= 15, [x, y] = slotXY(slot);
+      s += (en ? diagonalLabel : verticalLabel)(x, top ? T - 10 : B + 10, en ? station.name_en : station.name_ja, top, MAJOR.has(station.code));
+      if (i === t.next_idx && stopped) return;            // the marker sits here
       const m = eta.get(i);
-      // Minutes only for stops ahead up to the end of the top row, like the real display
-      const showMin = m !== undefined && ahead(i) <= N - 1 - TRAIN_SLOT;
-      if (i === t.next_idx && t.to_idx === null) {
-        // stopped here: the train marker sits on the station instead of a bubble
-      } else if (showMin) {
-        const isNext = i === t.next_idx;
-        s += `<circle cx="${x}" cy="${y}" r="6.6" fill="${isNext ? '#ffd21f' : '#fff'}" stroke="${DARK_GREEN}" stroke-width="0.8"/>`;
-        s += txt(x, y + 3, m, m >= 10 ? 7 : 8, INK, 'font-weight="700" text-anchor="middle"');
+      if (m !== undefined && m <= MAX_MIN) {
+        s += `<circle cx="${x}" cy="${y}" r="6.4" fill="${i === t.next_idx ? YELLOW : '#fff'}"/>`;
+        s += txt(x, y + 3, m, 8, INK, {bold: true, anchor: 'middle'});
+        if (lastMin && i === lastMin.idx) s += txt(x + DX / 2, y + 5, en ? '(min)' : '(分)', 3.6, INK, {anchor: 'middle'});
       } else {
-        s += `<circle cx="${x}" cy="${y}" r="2.6" fill="#fff"/>`;
+        s += `<circle cx="${x}" cy="${y}" r="2.4" fill="#fff"/>`;
       }
     });
 
-    // Train: between the previous stop and the next one when moving, on the station when stopped
-    const ts = t.to_idx === null ? TRAIN_SLOT : TRAIN_SLOT - 0.5;
-    const [mx, my] = slotXY(ts), [nx, ny] = slotXY(ts + 0.05);
-    const ang = Math.atan2(ny - my, nx - mx) * 180 / Math.PI;
-    s += trainMarker(mx, my, ang, t.to_idx === null ? 1.1 : 0.9);
-
-    s += txt(160, 216, '待ち合わせ時間は含まれません · Times may differ by train', 5.5, '#6b7079', 'text-anchor="middle"');
-    return s;
+    const ts = slotOf(t.next_idx) - (stopped ? 0 : 0.5 * slotDir);
+    const [mx, my] = slotXY(ts), [ax, ay] = slotXY(ts + 0.02 * slotDir), [bx, by] = slotXY(ts - 0.02 * slotDir);
+    const ang = Math.atan2(ay - by, ax - bx) * 180 / Math.PI;
+    s += trainMarker(mx, my, ang, stopped ? 7 : TRACK / 2, stopped);
+    return s + note(en, 6, 'start');
   }
 
   // ── Follow strip ──────────────────────────────────────────────────────────
 
-  const curveX = y => 48 + 104 * Math.pow(Math.max(0, (y - HEAD_H)) / (H - HEAD_H), 1.6);
+  // The band is the area between two quadratic curves; u runs 0 (far) → 1 (train end).
+  const OUTER = [[88, 62], [190, 85], [238, 220]], INNER = [[4, 62], [140, 75], [186, 220]];
+  const quad = (c, u) => [0, 1].map(k => (1 - u) ** 2 * c[0][k] + 2 * u * (1 - u) * c[1][k] + u * u * c[2][k]);
+  const mid = u => { const a = quad(OUTER, u), b = quad(INNER, u); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  function edgeX(c, y) {
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 20; k++) { const m = (lo + hi) / 2; if (quad(c, m)[1] < y) lo = m; else hi = m; }
+    return quad(c, lo)[0];
+  }
+  const ROWS = [{u: .80, r: 10, f: 18}, {u: .655, r: 9, f: 16.5}, {u: .515, r: 8, f: 14.5}, {u: .38, r: 7, f: 12.5}, {u: .255, r: 6, f: 11}];
 
-  function stripView(snap, lang, lines) {
-    const t = snap.tracked, st = snap.stations;
-    const next = st[t.next_idx];
-    let pts = [];
-    for (let y = HEAD_H; y <= H + 4; y += 4) pts.push(`${curveX(y).toFixed(1)},${y}`);
-    let s = `<polyline points="${pts.join(' ')}" fill="none" stroke="${GREEN}" stroke-width="30"/>`;
+  function stripView(snap, en, lines, wipe) {
+    const t = snap.tracked, st = snap.stations, stopped = t.phase === 'stopped', next = st[t.next_idx];
+    const flip = t.direction === 'outer';
+    const fx = x => flip ? W - x : x;
+    const near = flip ? 'end' : 'start';                 // text growing away from the band
+    const P = ([x, y]) => `${fx(x).toFixed(1)},${y}`;
+    const band = `M${P(OUTER[0])} Q${P(OUTER[1])} ${P(OUTER[2])} L${P(INNER[2])} Q${P(INNER[1])} ${P(INNER[0])} Z`;
 
-    // Upcoming stops, nearest at the bottom
-    const rows = [190, 160, 130, 100];
-    t.etas.slice(0, 4).forEach((e, k) => {
-      const station = st[e.idx];
-      const y = rows[k], x = curveX(y);
-      s += `<circle cx="${x}" cy="${y}" r="10" fill="#fff"/>`;
-      s += txt(x, y + 4.5, e.min, 12, INK, 'font-weight="700" text-anchor="middle"');
-      if (k === 3) s += txt(x - 13, y - 9, '(min)', 5.5, '#555', 'text-anchor="end"');
-      const lx = x + 22;
-      s += `<rect x="${lx}" y="${y - 9}" width="15" height="17" rx="2" fill="#fff" stroke="${GREEN}" stroke-width="1.5"/>`;
-      s += txt(lx + 7.5, y - 2, 'JY', 5, INK, 'font-weight="700" text-anchor="middle"');
-      s += txt(lx + 7.5, y + 5.5, station.code.slice(2), 7, INK, 'font-weight="700" text-anchor="middle"');
-      const name = stationName(station, lang);
-      s += txt(lx + 20, y + 6, name, fitSize(name, W - lx - 24, k === 0 ? 17 : 15), INK, 'font-weight="700"');
+    let s = `<path d="${band}" fill="${wipe ? GREY : GREEN}"/>`;
+    if (wipe) {
+      s += `<clipPath id="loopWipe"><rect x="0" y="${HEAD_H}" width="${W}" height="${H - HEAD_H}">
+          <animate attributeName="y" from="${H}" to="${HEAD_H}" dur="1.3s" begin="indefinite" fill="freeze"/></rect></clipPath>
+        <path d="${band}" fill="${GREEN}" clip-path="url(#loopWipe)"/>`;
+    }
+    s += `<path d="M${P(INNER[0])} Q${P(INNER[1])} ${P(INNER[2])}" fill="none" stroke="${DARK_GREEN}" stroke-width="1.6"/>`;
+
+    t.etas.slice(0, ROWS.length).forEach((e, k) => {
+      const {u, r, f} = ROWS[k], station = st[e.idx];
+      const [cx, cy] = mid(u), x = fx(cx);
+      if (!(k === 0 && stopped)) {
+        s += `<circle cx="${x}" cy="${cy}" r="${r}" fill="${k === 0 ? YELLOW : '#fff'}"/>`;
+        s += txt(x, cy + r * 0.45, e.min, r * 1.25, INK, {bold: true, anchor: 'middle'});
+        if (k === ROWS.length - 1) s += txt(x + 7.5, cy + 2, en ? '(min)' : '(分)', 4, INK);
+      }
+      const bs = f * 0.85, lx = edgeX(OUTER, cy) + 5;
+      s += jyBadge(flip ? W - lx - bs : lx, cy - bs * 0.56, station.code, bs);
+      const nx = lx + bs + 3, room = W - nx - 3;
+      const name = en ? station.name_en : spread(station.name_ja);
+      const parts = name.split(' ');
+      if (en && parts.length === 2 && fitSize(name, room, f) < f * 0.7) {   // Takanawa / Gateway
+        const fs = fitSize(parts[0], room, f * 0.6);
+        parts.forEach((p, j) => { s += txt(fx(nx), cy - 1 + j * fs, p, fs, INK, {bold: true, anchor: near}); });
+      } else {
+        const fs = fitSize(name, room, f);
+        s += txt(fx(nx), cy + fs * 0.37, name, fs, INK, {bold: true, anchor: near});
+      }
     });
 
-    // Train at the bottom of the band (on the next stop when stopped there)
-    const my = t.to_idx === null ? rows[0] : 209;
-    s += trainMarker(curveX(my), my, -110, 1.1);
+    const mu = stopped ? ROWS[0].u : 0.94;
+    const [mx, my] = mid(mu), [ax, ay] = mid(mu - 0.02);
+    s += trainMarker(fx(mx), my, Math.atan2(ay - my, fx(ax) - fx(mx)) * 180 / Math.PI, stopped ? 11 : 9, stopped);
 
-    // Transfers at the next stop
-    const tr = next.transfers.map(c => lines.find(l => l.code === c)).filter(Boolean).slice(0, 4);
+    // Transfers sit inside the curve: left for the inner loop, right-hand side when mirrored
+    const tr = next.transfers.map(c => lines.find(l => l.code === c)).filter(Boolean);
+    const bx = flip ? 208 : 5;
     if (tr.length) {
-      const title = lang === 2 ? ['Transfer at', `${next.name_en} Station`] : [`${next.name_ja}駅`, 'のりかえ'];
-      s += txt(5, 120, title[0], 7, INK, '');
-      s += txt(5, 131, title[1], fitSize(title[1], 70, 8.5), INK, 'font-weight="700"');
-      tr.forEach((l, k) => {
-        const y = 143 + k * 13;
-        const r = l.shape === 'circle' ? 5 : 1.5;
-        s += `<rect x="5" y="${y - 7}" width="11" height="10" rx="${r}" fill="#fff" stroke="${l.color}" stroke-width="1.3"/>`;
-        s += txt(10.5, y, l.code, l.code.length > 1 ? 4.5 : 6, l.color, 'font-weight="700" text-anchor="middle"');
-        const nm = lang === 2 ? l.name : (typeof LINE_NAME_JA !== 'undefined' && LINE_NAME_JA[l.code]) || l.name;
-        s += txt(19, y, nm, fitSize(nm, curveX(y) - 40, 7.5, 400), INK, '');
+      const [t1, t2] = en ? ['Transfer at', `${next.name_en} Station`] : [`${next.name_ja}駅`, '乗換えのご案内'];
+      s += txt(bx, 118, t1, 7, INK, {bold: !en});
+      s += txt(bx, 128, t2, fitSize(t2, 88, 7.5), INK, {bold: en});
+      const symbol = (l, x, y) => {
+        const code = BADGE_CODE[l.code] || l.code;
+        return `<rect x="${x}" y="${y - 7}" width="9" height="9" rx="${l.shape === 'circle' ? 4.5 : 1}" fill="#fff" stroke="${l.color}" stroke-width="1.4"/>`
+          + txt(x + 4.5, y - 0.6, code, code.length > 1 ? 4.6 : 6, INK, {bold: true, anchor: 'middle'});
+      };
+      const named = tr.length > 7 ? tr.slice(0, 6) : tr;
+      named.forEach((l, k) => {
+        const y = 140 + k * 10.5;
+        const nm = en ? `${l.name} Line`.replace(/ Line Line$/, ' Line') : (typeof LINE_NAME_JA !== 'undefined' && LINE_NAME_JA[l.code]) || l.name;
+        s += symbol(l, bx, y) + txt(bx + 13, y, nm, fitSize(nm, 92, 7.5, 400), INK);
       });
+      tr.slice(named.length).forEach((l, k) => { s += symbol(l, bx + k * 12, 140 + named.length * 10.5); });
     }
-    s += txt(5, 216, 'Transfer/waiting times not included. Times may differ by train.', 5, '#6b7079', '');
-    return s;
+    return s + note(en, flip ? W - 5 : 5, flip ? 'end' : 'start');
   }
 
-  function render(svg, snap, {view = 'map', lang = 0, lines = []} = {}) {
+  function render(svg, snap, {view = 'map', tick = 0, bodyEn = false, lines = [], wipe = false} = {}) {
     if (!snap || !snap.tracked) {
-      svg.innerHTML = bodyBg() + txt(160, 120, 'No Yamanote train data', 10, '#666', 'text-anchor="middle"');
+      svg.innerHTML = bodyBg() + txt(160, 120, 'No Yamanote train data', 10, '#666', {anchor: 'middle'});
       return;
     }
-    svg.innerHTML = header(snap, lang) + bodyBg() + (view === 'map' ? mapView(snap) : stripView(snap, lang, lines));
+    // Body first: the header covers the top of the band
+    svg.innerHTML = bodyBg() + (view === 'map' ? mapView(snap, bodyEn) : stripView(snap, bodyEn, lines, wipe)) + header(snap, tick);
+    const anim = svg.querySelector('animate');
+    if (anim) anim.beginElement();
   }
 
   return { render };

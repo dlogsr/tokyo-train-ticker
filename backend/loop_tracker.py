@@ -72,6 +72,7 @@ async def _live_trains(client) -> list:
             "to_idx": _idx(t.get("odpt:toStation")),
             "delay_min": (t.get("odpt:delay") or 0) // 60,
             "cars": t.get("odpt:carComposition"),
+            "_as_of": datetime.fromisoformat(t["dc:date"]) if t.get("dc:date") else None,
         })
     return trains
 
@@ -137,7 +138,8 @@ async def _timetable_etas(client, train: dict, now: datetime):
         if nxt:
             stops += _stop_times(nxt[0], now)[1:]   # skip the repeated Osaki
     target = _next_idx(train)
-    delay = timedelta(minutes=train["delay_min"])
+    # ODPT floors delays to whole minutes; add the average half minute it drops
+    delay = timedelta(minutes=train["delay_min"], seconds=30)
     # Osaki opens and closes every lap, so take the occurrence nearest to now
     start = min((i for i, (st, _) in enumerate(stops) if st == target),
                 key=lambda i: abs(stops[i][1] + delay - now), default=None)
@@ -238,7 +240,8 @@ async def loop_snapshot(client, line_code: str, demo: Optional[bool],
             arriving = tracked["_pos"] % 1 > 0.75
         else:
             try:
-                etas, remaining = await _timetable_etas(client, tracked, now)
+                # Positions lag by about a minute: measure from when they were true
+                etas, remaining = await _timetable_etas(client, tracked, tracked["_as_of"] or now)
                 source = "timetable" if etas else "estimate"
                 arriving = bool(etas) and remaining <= ARRIVING_SEC
             except Exception:
