@@ -8,6 +8,7 @@ Real-time Tokyo train departure board for Raspberry Pi + Adafruit PiTFT 2.8" (32
 
 - **Station mode** — next trains at a station, platform filter, 60-min lookahead
 - **Line mode** — all current trains on a line with journey and delay info
+- **Loop mode** — follows one Yamanote train around the loop, styled after JR's in-train display (map and next-stops views, light/dark; tap the header to switch theme)
 - **Demo mode** — realistic simulated data with peak-hour headways, no API key needed
 - **Pi display** — direct `/dev/fb0` framebuffer rendering via Pillow, no X11/SDL required
 - **Touch input** — capacitive touchscreen support for navigation on Pi
@@ -119,9 +120,10 @@ home-screen widget:
 
 - **App** — a thin WebView shell that loads the existing `frontend/` UI from whatever
   backend URL you point it at (a Railway deployment, or your Pi's LAN address).
-- **Widget** — a native home-screen widget, resizable between **2×2 and 4×2**, showing
-  next departures for one station. It's configured independently of the app (pick a
-  backend URL + station when you place it) and refreshes every 5 minutes, or on tap.
+- **Widget** — a native, resizable home-screen widget (**2×2** and up) showing either the
+  next departures for one station (refreshes every 5 minutes, or on tap) or one train on
+  the **Yamanote loop** (about once a minute while the phone is awake). It's configured
+  independently of the app: pick a backend URL, station and mode when you place it.
 
 ### CI builds
 
@@ -148,5 +150,7 @@ Requires JDK 17+ and the Android SDK (`ANDROID_HOME`/`local.properties` → `sdk
    `http://192.168.1.20:8000` for a Pi on your LAN).
 2. Long-press the home screen → **Widgets** → **Tokyo Train Ticker** → drag it out,
    which opens the station picker (same backend URL + a station from `/api/stations`).
-3. Drag the widget's side handles to resize between 2×2 and 4×2 — the layout switches
-   automatically (3 departure rows at 2×2, 4 rows with platform/delay at 4×2).
+3. Drag the widget's handles to resize it — the layout switches automatically (3 departure
+   rows at 2×2, 4 rows with platform/delay at 4×2; the loop map needs 4 columns).
+4. On a loop widget, tap the body to switch between map and next stops, or the header to
+   open the app. Long-press the widget → edit to change its mode or style.
