@@ -345,10 +345,15 @@ def load_meta():
     if stations: state["all_stations"] = stations
     if status:   state["demo_mode"]    = status.get("demo_mode", True)
     state["connected"] = bool(lines)
+    return bool(lines and stations and status)
 
 def background_loop():
-    load_meta()
+    # The backend may still be starting when the display boots, so keep
+    # retrying metadata until it loads instead of keeping the defaults.
+    meta_ok = load_meta()
     while True:
+        if not meta_ok:
+            meta_ok = load_meta()
         refresh_data()
         time.sleep(15)
 
