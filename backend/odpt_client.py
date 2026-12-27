@@ -113,8 +113,12 @@ class ODPTClient:
             self._cache_time[cache_key] = now
             return data
 
-    async def _get_trains_for_railway(self, railway: str) -> list:
-        """Try the Basic-license API, then the Challenge-license API (JR East etc.)."""
+    async def _get_trains_for_railway(self, railway) -> list:
+        """Try the Basic-license API, then the Challenge-license API (JR East etc.).
+        `railway` may be a list when ODPT splits one service across railways."""
+        if isinstance(railway, list):
+            per_railway = await asyncio.gather(*(self._get_trains_for_railway(r) for r in railway))
+            return [t for trains in per_railway for t in trains]
         trains = await self._get("odpt:Train", {"odpt:railway": railway})
         if not trains and self.challenge_api_key:
             trains = await self._get(
@@ -123,7 +127,9 @@ class ODPTClient:
             )
         return trains
 
-    def _strip_prefix(self, s: str) -> str:
+    def _strip_prefix(self, s: Optional[str]) -> str:
+        # ODPT sends explicit nulls (e.g. toStation while a train is stopped)
+        s = s or ""
         if ":" in s:
             return s.rsplit(":", 1)[-1]
         return s
