@@ -26,6 +26,8 @@ HEADWAYS = {
     "S":  (8, 12),  "E":  (5, 8),   "TY": (5, 8),    "DT": (4, 6),
     "OM": (10, 15), "MG": (5, 8),   "KO": (5, 10),   "OH": (8, 12),
     "SI": (8, 12),  "TJ": (8, 12),  "KS": (8, 12),
+    "JT": (5, 10),  "JJ": (5, 10),  "JN": (5, 8),    "JM": (10, 15),
+    "KN": (5, 10),
 }
 
 # Terminal stations per line for destination labeling
@@ -37,6 +39,10 @@ TERMINALS = {
     "JA": ["OMIYA", "OSAKI", "SHIBUYA"],
     "JH": ["OMIYA", "YOKOHAMA", "KAMAKURA", "ZUSHI"],
     "JU": ["UTSUNOMIYA", "TAKASAKI", "UENO", "SHINJUKU"],
+    "JT": ["ATAMI", "ODAWARA", "HIRATSUKA", "TOKYO"],
+    "JJ": ["TORIDE", "ABIKO", "SHINAGAWA", "UENO"],
+    "JN": ["TACHIKAWA", "KAWASAKI", "NOBORITO"],
+    "JM": ["FUCHUHOMMACHI", "NISHI-FUNABASHI", "TOKYO"],
     "G":  ["ASAKUSA", "SHIBUYA", "GINZA"],
     "M":  ["OGIKUBO", "IKEBUKURO", "HONANCHO"],
     "H":  ["KITASENJU", "NAKAMEGURO", "NAKA-MEGURO"],
@@ -57,6 +63,7 @@ TERMINALS = {
     "KO": ["CHOFU", "SHINJUKU", "HASHIMOTO", "KEIO-HACHIOJI"],
     "KL": ["KEIO-SAGAMIHARA", "SHINJUKU"],
     "KI": ["KICHIJOJI", "SHIBUYA"],
+    "KN": ["SHINJUKU", "HASHIMOTO", "MOTOYAWATA"],
     "OH": ["ODAWARA", "SHINJUKU", "FUJISAWA", "KARAKIDA"],
     "OE": ["KATASE-ENOSHIMA", "SHINJUKU"],
     "SI": ["HANNO", "IKEBUKURO", "MUSASHI-KYURYO"],
@@ -141,9 +148,11 @@ class ODPTClient:
         parts = raw.split(".")
         return parts[-1] if parts else raw
 
-    async def _station_line_trains(self, station_id: str, line_code: str, odpt_station_id: str,
+    async def _station_line_trains(self, station_id: str, line_code: str, odpt_station_id,
                                    fallback: bool = True) -> list:
         line = LINES.get(line_code, {})
+        # A list when the line spans several ODPT railways (e.g. Yokosuka + SobuRapid)
+        odpt_station_ids = odpt_station_id if isinstance(odpt_station_id, list) else [odpt_station_id]
         try:
             trains = await self._get_trains_for_railway(line.get("odpt", ""))
             line_results = []
@@ -152,7 +161,7 @@ class ODPTClient:
                 to_st = t.get("odpt:toStation", "")
                 dest_list = t.get("odpt:destinationStation", [])
                 dest = (dest_list[0] if dest_list else to_st) or ""
-                if odpt_station_id in (from_st, to_st):
+                if from_st in odpt_station_ids or to_st in odpt_station_ids:
                     line_results.append({
                         "line_code": line_code,
                         "line_name": line.get("short", line_code),
