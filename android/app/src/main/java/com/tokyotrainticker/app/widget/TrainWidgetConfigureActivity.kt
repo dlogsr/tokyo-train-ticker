@@ -7,9 +7,13 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
+import android.widget.RadioGroup
 import android.widget.Spinner
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.textfield.TextInputEditText
 import com.tokyotrainticker.app.BackendClient
 import com.tokyotrainticker.app.Prefs
@@ -32,6 +36,14 @@ class TrainWidgetConfigureActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setResult(Activity.RESULT_CANCELED)
         setContentView(R.layout.activity_widget_configure)
+        // Edge-to-edge is forced on SDK 35+; keep the form clear of the system bars.
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
 
         appWidgetId = intent?.extras?.getInt(
             AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID
@@ -47,6 +59,18 @@ class TrainWidgetConfigureActivity : AppCompatActivity() {
         val statusText = findViewById<android.widget.TextView>(R.id.statusText)
         val stationSpinner = findViewById<Spinner>(R.id.stationSpinner)
         val saveButton = findViewById<View>(R.id.saveButton)
+        val optionsGroup = findViewById<View>(R.id.optionsGroup)
+        val modeGroup = findViewById<RadioGroup>(R.id.modeGroup)
+        val loopOptions = findViewById<View>(R.id.loopOptions)
+        val darkSwitch = findViewById<SwitchMaterial>(R.id.loopDarkSwitch)
+        val englishSwitch = findViewById<SwitchMaterial>(R.id.loopEnglishSwitch)
+
+        modeGroup.setOnCheckedChangeListener { _, checked ->
+            loopOptions.visibility = if (checked == R.id.modeLoop) View.VISIBLE else View.GONE
+        }
+        modeGroup.check(if (Prefs.isWidgetLoop(this, appWidgetId)) R.id.modeLoop else R.id.modeStation)
+        darkSwitch.isChecked = Prefs.isLoopDark(this, appWidgetId)
+        englishSwitch.isChecked = Prefs.isLoopEnglish(this, appWidgetId)
 
         val existingUrl = Prefs.getBackendUrl(this)
         backendUrlInput.setText(existingUrl.ifBlank { Prefs.DEFAULT_BACKEND_URL })
@@ -60,7 +84,7 @@ class TrainWidgetConfigureActivity : AppCompatActivity() {
             val url = BackendClient.normalizeBaseUrl(raw)
             loadingIndicator.visibility = View.VISIBLE
             statusText.text = getString(R.string.widget_loading)
-            stationSpinner.visibility = View.GONE
+            optionsGroup.visibility = View.GONE
             saveButton.visibility = View.GONE
 
             executor.execute {
@@ -74,11 +98,13 @@ class TrainWidgetConfigureActivity : AppCompatActivity() {
                     stations = result
                     statusText.text = ""
                     stationSpinner.adapter = ArrayAdapter(
-                        this,
+                        stationSpinner.context, // carries the dark theme overlay
                         android.R.layout.simple_spinner_dropdown_item,
                         result.map { "${it.nameEn} (${it.nameJa})" },
                     )
-                    stationSpinner.visibility = View.VISIBLE
+                    val current = Prefs.getWidgetStationId(this, appWidgetId) ?: DEFAULT_STATION
+                    stationSpinner.setSelection(result.indexOfFirst { it.id == current }.coerceAtLeast(0))
+                    optionsGroup.visibility = View.VISIBLE
                     saveButton.visibility = View.VISIBLE
                     Prefs.setBackendUrl(this, url)
                 }
@@ -88,6 +114,12 @@ class TrainWidgetConfigureActivity : AppCompatActivity() {
         saveButton.setOnClickListener {
             val selected = stations.getOrNull(stationSpinner.selectedItemPosition) ?: return@setOnClickListener
             Prefs.setWidgetStation(this, appWidgetId, selected.id, selected.nameEn)
+            Prefs.setWidgetLoop(
+                this, appWidgetId,
+                loop = modeGroup.checkedRadioButtonId == R.id.modeLoop,
+                dark = darkSwitch.isChecked,
+                english = englishSwitch.isChecked,
+            )
             requestImmediateRefresh()
 
             val resultValue = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
@@ -102,5 +134,9 @@ class TrainWidgetConfigureActivity : AppCompatActivity() {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
         }
         sendBroadcast(intent)
+    }
+
+    private companion object {
+        const val DEFAULT_STATION = "shibuya"
     }
 }

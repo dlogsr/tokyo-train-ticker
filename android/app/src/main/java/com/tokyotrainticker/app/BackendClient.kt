@@ -6,6 +6,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 private const val TAG = "BackendClient"
@@ -73,6 +74,13 @@ object BackendClient {
                 etaMin = o.optInt("eta_min", 0),
             )
         }.sortedBy { it.etaMin }
+    }
+
+    /** Raw /api/loop JSON (see LoopSnapshot): [track] keeps following one train, else the next one at [home]. */
+    fun fetchLoop(baseUrl: String, home: String, track: String?): String? {
+        val q = "home=${URLEncoder.encode(home, "UTF-8")}" +
+            if (track != null) "&track=${URLEncoder.encode(track, "UTF-8")}" else ""
+        return get("${normalizeBaseUrl(baseUrl)}/api/loop/JY?$q")
     }
 
     private fun get(urlString: String): String? {

@@ -1,6 +1,7 @@
 package com.tokyotrainticker.app
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
@@ -107,11 +108,25 @@ class MainActivity : AppCompatActivity() {
     private fun showWebView(baseUrl: String) {
         settingsLayout.visibility = View.GONE
         webView.visibility = View.VISIBLE
-        webView.loadUrl(baseUrl)
+        val hash = if (intent.getBooleanExtra(EXTRA_LOOP, false)) "/#loop" else ""
+        webView.loadUrl(baseUrl.trimEnd('/') + hash)
+    }
+
+    /** Tapped a loop widget while the app was already open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val saved = Prefs.getBackendUrl(this)
+        if (intent.getBooleanExtra(EXTRA_LOOP, false) && saved.isNotBlank()) showWebView(saved)
     }
 
     override fun onDestroy() {
         webView.destroy()
         super.onDestroy()
+    }
+
+    companion object {
+        /** Open the page straight in Yamanote loop mode. */
+        const val EXTRA_LOOP = "loop"
     }
 }
