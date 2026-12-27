@@ -129,8 +129,13 @@ const app = (() => {
   // Loop mode (Yamanote): tracked train survives refreshes and Osaki renumbering
   let loopSnap = null;
   let loopTrack = null;
-  let loopView = 'map';
-  let loopLang = 0;
+  // Like the real display: header language steps every 3 s, and the body rotates
+  // map → strip → map (English) → strip (English) every 12 s. A tap holds a view.
+  let loopTick = 0;
+  let loopHeldView = null;
+  let loopHoldUntil = 0;
+  let loopShownView = null;
+  const LOOP_TICK_MS = 3000, LOOP_BODY_TICKS = 4, LOOP_HOLD_MS = 60000;
 
   // ── Button navigation state ───────────────────────────────────────────────
   let btnNavActive = false;
@@ -140,7 +145,7 @@ const app = (() => {
 
   async function init() {
     startClock();
-    setInterval(() => { loopLang = (loopLang + 1) % 3; if (mode === 'loop') renderLoop(); }, 4000);
+    setInterval(() => { if (mode === 'loop') { loopTick++; renderLoop(); } }, LOOP_TICK_MS);
     await Promise.all([loadLines(), loadStations()]);
     await checkStatus();
     connectWS();
@@ -148,7 +153,7 @@ const app = (() => {
     buildDevControls();
     // #loop / #loop-strip open loop mode directly (handy for previews)
     if (location.hash.startsWith('#loop')) {
-      if (location.hash === '#loop-strip') loopView = 'strip';
+      if (location.hash === '#loop-strip') holdLoopView('strip');
       setMode('loop');
     } else {
       setMode('station');
@@ -637,12 +642,29 @@ const app = (() => {
 
   function renderLoop() {
     if (mode !== 'loop') return;
-    LoopView.render(document.getElementById('loop-svg'), loopSnap,
-                    { view: loopView, lang: loopLang, lines: allLines });
+    const view = currentLoopView();
+    LoopView.render(document.getElementById('loop-svg'), loopSnap, {
+      view,
+      tick: loopTick,
+      bodyEn: Math.floor(loopTick / LOOP_BODY_TICKS) % 4 >= 2,
+      lines: allLines,
+      wipe: view === 'strip' && loopShownView !== 'strip',
+    });
+    loopShownView = loopSnap ? view : null;
+  }
+
+  function currentLoopView() {
+    if (loopHeldView && Date.now() < loopHoldUntil) return loopHeldView;
+    return Math.floor(loopTick / LOOP_BODY_TICKS) % 2 ? 'strip' : 'map';
+  }
+
+  function holdLoopView(view) {
+    loopHeldView = view;
+    loopHoldUntil = Date.now() + LOOP_HOLD_MS;
   }
 
   function toggleLoopView() {
-    loopView = loopView === 'map' ? 'strip' : 'map';
+    holdLoopView(currentLoopView() === 'map' ? 'strip' : 'map');
     renderLoop();
   }
 

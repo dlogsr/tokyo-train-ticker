@@ -9,13 +9,14 @@ import time
 from datetime import datetime, timedelta
 from typing import Optional
 
-from line_data import LINES, STATIONS, YAMANOTE_LOOP
+from line_data import LINES, YAMANOTE_LOOP, YAMANOTE_TRANSFERS
 from odpt_client import ODPT_CHALLENGE_BASE, JST
 
 LOOP_LINES = {"JY": {"odpt": "JR-East.Yamanote", "stations": YAMANOTE_LOOP}}
 N = len(YAMANOTE_LOOP)
 STEP = {"inner": 1, "outer": -1}   # JY numbering runs in the InnerLoop direction
 DEMO_MIN_PER_STATION = 2
+ARRIVING_SEC = 70   # timetables list departures, so this is ~40 s before the doors open
 MAJOR = ("Tokyo", "Ueno", "Ikebukuro", "Shinjuku", "Shibuya", "Shinagawa")
 
 _IDX = {row[0]: i for i, row in enumerate(YAMANOTE_LOOP)}
@@ -30,9 +31,8 @@ def _idx(odpt_station: Optional[str]) -> Optional[int]:
 def _stations_payload() -> list:
     out = []
     for key, code, abbr, sid, en, ja, kana in YAMANOTE_LOOP:
-        lines = STATIONS.get(sid, {}).get("lines", []) if sid else []
         out.append({"code": code, "abbr": abbr, "id": sid, "name_en": en, "name_ja": ja,
-                    "name_kana": kana, "transfers": [lc for lc in lines if lc != "JY"]})
+                    "name_kana": kana, "transfers": YAMANOTE_TRANSFERS.get(key, [])})
     return out
 
 
@@ -123,7 +123,8 @@ def _next_number(tt: dict) -> Optional[str]:
 
 
 async def _timetable_etas(client, train: dict, now: datetime):
-    """Minutes to each upcoming stop (current lap, then the next lap). Returns (etas, next_number)."""
+    """Minutes to each upcoming stop (current lap, then the next lap).
+    Returns (etas, seconds until the next stop's departure)."""
     tt = _pick_calendar(await _timetables_for(client, train["train_number"]), train, now)
     if not tt:
         return None, None
@@ -136,22 +137,25 @@ async def _timetable_etas(client, train: dict, now: datetime):
         if nxt:
             stops += _stop_times(nxt[0], now)[1:]   # skip the repeated Osaki
     target = _next_idx(train)
-    start = next((i for i, (st, _) in enumerate(stops) if st == target), None)
-    if start is None:
-        return None, next_number
     delay = timedelta(minutes=train["delay_min"])
+    # Osaki opens and closes every lap, so take the occurrence nearest to now
+    start = min((i for i, (st, _) in enumerate(stops) if st == target),
+                key=lambda i: abs(stops[i][1] + delay - now), default=None)
+    if start is None:
+        return None, None
     # Anchor on the next stop and keep the timetable's spacing after it, so a
     # stale delay figure can't squash the following stops to 0.
     anchor = stops[start][1]
+    remaining = (anchor + delay - now).total_seconds()
     # Still moving towards the next stop: show at least 1 min until it arrives
-    first = max(0 if train["to_idx"] is None else 1, round((anchor + delay - now).total_seconds() / 60))
+    first = max(0 if train["to_idx"] is None else 1, round(remaining / 60))
     etas, seen = [], set()
     for st, when in stops[start:]:
         if st in seen:
             break
         seen.add(st)
         etas.append({"idx": st, "min": first + round((when - anchor).total_seconds() / 60)})
-    return etas, next_number
+    return etas, remaining
 
 
 # ── Demo data ────────────────────────────────────────────────────────────────
@@ -228,13 +232,15 @@ async def loop_snapshot(client, line_code: str, demo: Optional[bool],
 
     tracked_out = None
     if tracked:
-        etas, source = None, "estimate"
+        etas, source, arriving = None, "estimate", False
         if use_demo:
             etas, source = _demo_etas(tracked), "demo"
+            arriving = tracked["_pos"] % 1 > 0.75
         else:
             try:
-                etas, _ = await _timetable_etas(client, tracked, now)
+                etas, remaining = await _timetable_etas(client, tracked, now)
                 source = "timetable" if etas else "estimate"
+                arriving = bool(etas) and remaining <= ARRIVING_SEC
             except Exception:
                 etas = None
             if not etas:
@@ -243,7 +249,8 @@ async def loop_snapshot(client, line_code: str, demo: Optional[bool],
         tracked_out = {k: v for k, v in tracked.items() if not k.startswith("_")}
         tracked_out.update({"next_idx": _next_idx(tracked), "etas": etas, "eta_source": source,
                             "bound_for": _bound_for(_next_idx(tracked), tracked["direction"]),
-                            "handoff_from": handoff})
+                            "handoff_from": handoff,
+                            "phase": "stopped" if tracked["to_idx"] is None else "arriving" if arriving else "next"})
 
     line = LINES[line_code]
     return {

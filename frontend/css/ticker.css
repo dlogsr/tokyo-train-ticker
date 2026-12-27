@@ -723,3 +723,5 @@ html, body {
 #screen.loop-mode #header { display: none; }
 #loop-view { background: #2b2d30; }
 #loop-svg { width: 100%; height: 100%; display: block; cursor: pointer; }
+@keyframes loop-blink { 0%, 60% { opacity: 1; } 61%, 100% { opacity: 0; } }
+.loop-blink { animation: loop-blink 1s infinite; }
