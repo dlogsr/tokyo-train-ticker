@@ -630,9 +630,12 @@ const app = (() => {
 
   async function refreshLoop() {
     const q = new URLSearchParams({ demo: demoMode, home: currentStation });
-    if (loopTrack) q.set('track', loopTrack);
+    const asked = loopTrack;
+    if (asked) q.set('track', asked);
     try {
-      loopSnap = await fetch(`${API}/api/loop/JY?${q}`).then(r => r.json());
+      const snap = await fetch(`${API}/api/loop/JY?${q}`).then(r => r.json());
+      if (loopTrack !== asked) return;   // another train was picked meanwhile
+      loopSnap = snap;
       loopTrack = loopSnap.tracked ? loopSnap.tracked.train_number : null;
     } catch (e) {
       setDevStatus('Loop fetch failed');

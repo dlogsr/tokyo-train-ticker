@@ -25,6 +25,8 @@ except ImportError:
     print("Missing httpx: sudo pip3 install --break-system-packages httpx")
     sys.exit(1)
 
+from loop_view import LoopScreen
+
 # ── Config ────────────────────────────────────────────────────────────────────
 SCREEN_W, SCREEN_H = 320, 240
 API_BASE = os.getenv("API_BASE", "http://localhost:8000")
@@ -305,6 +307,8 @@ state = {
     "line_selected_idx": -1,
     "confirm_exit":   False,
     "btn_cursor":     0,
+    "loop_snap":      None,
+    "loop_track":     None,   # train number; the backend follows Osaki renumbering
 }
 
 _hold_start_time: float = 0.0
@@ -330,6 +334,15 @@ def refresh_data():
         data = fetch(f"{API_BASE}/api/trains/station/{state['station_id']}")
         if data is not None:
             state["station_trains"] = data
+            state["last_update"] = time.time()
+    elif state["mode"] == "loop":
+        track = state["loop_track"]
+        url = f"{API_BASE}/api/loop/JY?home={state['station_id']}" + (f"&track={track}" if track else "")
+        data = fetch(url)
+        # Drop the reply if another train was picked while it was in flight
+        if data is not None and state["loop_track"] == track:
+            state["loop_snap"]  = data
+            state["loop_track"] = (data.get("tracked") or {}).get("train_number")
             state["last_update"] = time.time()
     else:
         data = fetch(f"{API_BASE}/api/trains/line/{state['line_code']}")
@@ -554,6 +567,9 @@ def draw_header(draw):
     clk = datetime.now(JST).strftime("%H:%M:%S")
     cw = text_w(draw, clk, f_clk)
     draw.text((SCREEN_W - cw - 4, 6), clk, font=f_clk, fill=(70, 70, 70))
+    if state["demo_mode"]:
+        f_demo = get_font("xxs")
+        draw.text((SCREEN_W - cw - 9 - text_w(draw, "DEMO", f_demo), 8), "DEMO", font=f_demo, fill=(110, 85, 20))
 
 def draw_hero_card(draw, img):
     trains  = state["station_trains"]
@@ -980,7 +996,7 @@ def draw_picker(draw):
             draw_text(draw, rx+4, row_y+26, short, f_xs,
                       WHITE if is_cursor else DIM, max_w=col_w-8)
 
-FOOTER_BUTTONS = [("STN", "station"), ("LINE", "line"), ("PICK", "pick")]
+FOOTER_BUTTONS = [("STN", "station"), ("LINE", "line"), ("LOOP", "loop"), ("PICK", "pick")]
 
 def draw_exit_confirm(draw):
     draw.rectangle([0, HDR_H, SCREEN_W, FOOTER_Y], fill=(4, 4, 4))
@@ -1022,9 +1038,29 @@ def draw_footer(draw):
             draw.rounded_rectangle(brect, radius=3, outline=(28,28,28))
             draw.text((bx + (FOOTER_BW - text_w(draw, label, f)) // 2, ty),
                       label, font=f, fill=DIM)
-    if state["demo_mode"]:
-        draw.text((SCREEN_W - 36, FOOTER_Y + (FOOTER_H - 10) // 2), "DEMO",
-                  font=get_font("xs"), fill=(50,40,10))
+
+# ── Loop mode (Yamanote) ──────────────────────────────────────────────────────
+_loop_screen = LoopScreen(LINE_NAME_JA)
+
+def enter_loop_mode():
+    state["mode"] = "loop"
+    state["picker_open"] = False
+    state["plt_popup_open"] = False
+    _loop_screen.enter()
+
+def cycle_loop_train(delta):
+    """Step through trains in order around the loop, keeping the same direction."""
+    snap = state["loop_snap"]
+    if not snap or not snap.get("tracked"):
+        return
+    direction = snap["tracked"]["direction"]
+    sign = 1 if direction == "inner" else -1
+    same = sorted((t for t in snap["trains"] if t["direction"] == direction),
+                  key=lambda t: (t["from_idx"] * sign + (0 if t["to_idx"] is None else 0.5)) % 30)
+    numbers = [t["train_number"] for t in same]
+    cur = state["loop_track"]
+    i = numbers.index(cur) if cur in numbers else 0
+    state["loop_track"] = numbers[(i + delta) % len(numbers)]
 
 # ── Touch input — reads calibrated coords from tslib ─────────────────────────
 _TOUCH_KEYWORDS = ("touch", "ads", "stmpe", "ft5", "ft6", "goodix", "edt-ft", "ili", "ep0110", "eeti")
@@ -1240,6 +1276,13 @@ def process_button(btn: int):
         elif btn == 1:
             state["line_selected_idx"] = -1 if sel <= 0 else sel - 1
 
+    elif state["mode"] == "loop":
+        if btn == 4:
+            _loop_screen.toggle()
+        else:
+            cycle_loop_train(1 if btn == 2 else -1)
+            threading.Thread(target=refresh_data, daemon=True).start()
+
 
 def draw_tap_indicator(draw):
     if _last_tap_pos is None:
@@ -1286,6 +1329,8 @@ def process_touch(x, y):
                 state["picker_results"] = state["all_lines"]
                 state["picker_scroll"] = 0
                 state["picker_open"] = True
+            elif action == "loop":
+                enter_loop_mode()
             elif action == "pick":
                 state["picker_type"] = "station"
                 state["picker_results"] = state["all_stations"]
@@ -1331,6 +1376,10 @@ def process_touch(x, y):
     # PLT column header tap → open popup
     if state["mode"] == "station" and HERO_BOT <= y <= HERO_BOT + COL_H and x >= 240:
         state["plt_popup_open"] = True
+        return
+
+    if state["mode"] == "loop":
+        _loop_screen.toggle()
         return
 
     # LINE mode: tap hero to deselect, tap row to select
@@ -1423,9 +1472,15 @@ def main():
             draw = ImageDraw.Draw(img)
             _current_img = img
 
-            draw_header(draw)
+            loop_on = state["mode"] == "loop" and not (state["confirm_exit"] or state["picker_open"])
+            if loop_on:       # has its own header
+                img.paste(_loop_screen.frame(state["loop_snap"], state["all_lines"]), (0, 0))
+            else:
+                draw_header(draw)
 
-            if state["confirm_exit"]:
+            if loop_on:
+                pass
+            elif state["confirm_exit"]:
                 draw_exit_confirm(draw)
             elif state["picker_open"]:
                 draw_picker(draw)
