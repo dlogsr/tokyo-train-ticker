@@ -135,6 +135,9 @@ const app = (() => {
   let loopHeldView = null;
   let loopHoldUntil = 0;
   let loopShownView = null;
+  const LOOP_THEME_KEY = 'tokyo-ticker-loop-theme';
+  let loopTheme = 'light';
+  try { loopTheme = localStorage.getItem(LOOP_THEME_KEY) || 'light'; } catch (_) {}
   const LOOP_TICK_MS = 3000, LOOP_BODY_TICKS = 4, LOOP_HOLD_MS = 60000;
 
   // ── Button navigation state ───────────────────────────────────────────────
@@ -652,6 +655,7 @@ const app = (() => {
       bodyEn: Math.floor(loopTick / LOOP_BODY_TICKS) % 4 >= 2,
       lines: allLines,
       wipe: view === 'strip' && loopShownView !== 'strip',
+      theme: loopTheme,
     });
     loopShownView = loopSnap ? view : null;
   }
@@ -664,6 +668,19 @@ const app = (() => {
   function holdLoopView(view) {
     loopHeldView = view;
     loopHoldUntil = Date.now() + LOOP_HOLD_MS;
+  }
+
+  // Header: light/dark. Anywhere else: map/strip.
+  function tapLoop(ev) {
+    const box = document.getElementById('loop-svg').getBoundingClientRect();
+    if ((ev.clientY - box.top) / box.height * LoopView.H < LoopView.HEAD_H) toggleLoopTheme();
+    else toggleLoopView();
+  }
+
+  function toggleLoopTheme() {
+    loopTheme = loopTheme === 'light' ? 'dark' : 'light';
+    try { localStorage.setItem(LOOP_THEME_KEY, loopTheme); } catch (_) {}
+    renderLoop();
   }
 
   function toggleLoopView() {
@@ -872,7 +889,7 @@ const app = (() => {
     return `rgb(${r},${g},${b})`;
   }
 
-  return { init, toggleDemo, setMode, selectStation, selectLine, selectPlatform, togglePltPopup, openStationPicker, openLinePicker, _pickStation, _pickLine, _selectLineTrain, simButton, toggleLoopView };
+  return { init, toggleDemo, setMode, selectStation, selectLine, selectPlatform, togglePltPopup, openStationPicker, openLinePicker, _pickStation, _pickLine, _selectLineTrain, simButton, tapLoop };
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

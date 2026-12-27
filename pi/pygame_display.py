@@ -1379,7 +1379,7 @@ def process_touch(x, y):
         return
 
     if state["mode"] == "loop":
-        _loop_screen.toggle()
+        _loop_screen.tap(y)
         return
 
     # LINE mode: tap hero to deselect, tap row to select

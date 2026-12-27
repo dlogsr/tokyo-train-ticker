@@ -9,11 +9,16 @@
  *   tick:   header language step (kana → kanji → English; no kana when stopped)
  *   bodyEn: English body labels (the real display alternates these separately)
  *   wipe:   animate the strip's band from grey to green
+ *   theme:  'light' (as on the train) or 'dark'
  */
 const LoopView = (() => {
   const W = 320, H = 220, HEAD_H = 62, N = 30;
-  const GREEN = '#62b33a', DARK_GREEN = '#3f8a22', GREY = '#8b9098', RED = '#8e1420';
-  const YELLOW = '#f7b519', INK = '#1c2026';
+  const YELLOW = '#f7b519', INK = '#1c2026';   // INK: text on bubbles, badges and the band
+  const THEMES = {
+    light: {head: '#2c2f2d', body: '#eceef6', text: INK, note: '#4a4f58', green: '#62b33a', edge: '#3f8a22', grey: '#8b9098', red: '#8e1420', chip: '#fff'},
+    dark:  {head: '#1b1e21', body: '#0b0d10', text: '#dfe3e8', note: '#7d848e', green: '#4a932b', edge: '#2f6619', grey: '#454a52', red: '#a3182a', chip: '#dfe3e8'},
+  };
+  let th = THEMES.light;                       // set by render()
   const FONT = "'Noto Sans', 'Noto Sans JP', sans-serif";   // Noto Sans JP lacks ō/ū
   const MAJOR = new Set(['JY01', 'JY05', 'JY13', 'JY17', 'JY20', 'JY25']);
   const MAX_MIN = 30;                       // beyond this the map shows plain dots
@@ -37,7 +42,7 @@ const LoopView = (() => {
 
   function jyBadge(x, y, code, size) {
     const w = size, h = size * 1.12;
-    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${size * 0.13}" fill="#fff" stroke="${GREEN}" stroke-width="${size * 0.1}"/>`
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${size * 0.13}" fill="${th.chip}" stroke="${th.green}" stroke-width="${size * 0.1}"/>`
       + txt(x + w / 2, y + h * 0.43, 'JY', size * 0.36, INK, {bold: true, anchor: 'middle'})
       + txt(x + w / 2, y + h * 0.87, code.slice(2), size * 0.47, INK, {bold: true, anchor: 'middle'});
   }
@@ -55,7 +60,7 @@ const LoopView = (() => {
     const seq = t.phase === 'stopped' ? ['kanji', 'en'] : ['kana', 'kanji', 'en'];
     const lang = seq[tick % seq.length];
     const bound = t.bound_for.map(i => st[i]);
-    let s = `<rect width="${W}" height="${HEAD_H}" fill="#2c2f2d"/>`;
+    let s = `<rect width="${W}" height="${HEAD_H}" fill="${th.head}"/>`;
 
     if (lang === 'en') {
       s += txt(5, 27, 'Bound for', 7, '#aeb1b0');
@@ -68,7 +73,7 @@ const LoopView = (() => {
       s += txt(82, 40, line, fitSize(line, 78, 15, 400), '#fff', {anchor: 'end'});
       s += txt(82, 53, '方面', 8.5, '#fff', {anchor: 'end'});
     }
-    s += `<rect x="86" y="4" width="11" height="${HEAD_H - 8}" fill="${GREEN}"/>`;
+    s += `<rect x="86" y="4" width="11" height="${HEAD_H - 8}" fill="${th.green}"/>`;
 
     s += txt(102, 14, LABELS[lang][t.phase], 10.5, '#fff');
     if (next.abbr) s += txt(115, 25, next.abbr, 8.5, '#fff', {bold: true, anchor: 'middle'});
@@ -81,24 +86,27 @@ const LoopView = (() => {
     s += txt(262, 14, clk, 11, '#e6e7e9', {anchor: 'end'});
     const delay = t.delay_min > 0 ? ` +${t.delay_min}m` : '';
     s += txt(316, 11, `${snap.demo ? 'DEMO ' : ''}${t.train_number}${delay}`, 7, t.delay_min > 0 ? '#ffb347' : '#a5a8a7', {anchor: 'end'});
+    // Moon / sun: tapping the header switches the theme
+    s += `<circle cx="312" cy="19" r="3.2" fill="#a5a8a7"/>`;
+    if (th === THEMES.light) s += `<circle cx="313.6" cy="18" r="2.9" fill="${th.head}"/>`;
     return s;
   }
 
-  const bodyBg = () => `<rect y="${HEAD_H}" width="${W}" height="${H - HEAD_H}" fill="#eceef6"/>`;
+  const bodyBg = () => `<rect y="${HEAD_H}" width="${W}" height="${H - HEAD_H}" fill="${th.body}"/>`;
 
   // Points along +x before rotation. Moving: blinking chevron. Stopped: pentagon with a dot.
   function trainMarker(x, y, angleDeg, half, stopped) {
     const h = half, g = `<g transform="translate(${x},${y}) rotate(${angleDeg})">`;
     if (stopped) {
-      return `${g}<polygon points="${-h},${-h} ${h * 0.6},${-h} ${h * 1.3},0 ${h * 0.6},${h} ${-h},${h}" fill="${RED}" stroke="#fff" stroke-width="1"/>
+      return `${g}<polygon points="${-h},${-h} ${h * 0.6},${-h} ${h * 1.3},0 ${h * 0.6},${h} ${-h},${h}" fill="${th.red}" stroke="#fff" stroke-width="1"/>
         <circle r="${h * 0.32}" fill="#fff"/></g>`;
     }
-    return `${g}<polygon class="loop-blink" points="${-h * 0.7},${-h} ${h * 0.1},${-h} ${h * 0.7},0 ${h * 0.1},${h} ${-h * 0.7},${h} ${-h * 0.1},0" fill="${RED}"/></g>`;
+    return `${g}<polygon class="loop-blink" points="${-h * 0.7},${-h} ${h * 0.1},${-h} ${h * 0.7},0 ${h * 0.1},${h} ${-h * 0.7},${h} ${-h * 0.1},0" fill="${th.red}"/></g>`;
   }
 
   const note = (en, x, anchor) => txt(x, 217, en
     ? 'Transfer and waiting times are not included. Times may differ by train.'
-    : 'のりかえ、待合せ時間は含まれません。電車により多少時間が異なります。', 5, '#4a4f58', {anchor});
+    : 'のりかえ、待合せ時間は含まれません。電車により多少時間が異なります。', 5, th.note, {anchor});
 
   // ── Loop map ──────────────────────────────────────────────────────────────
 
@@ -126,14 +134,14 @@ const LoopView = (() => {
       const cx = x + (cols.length === 1 ? 0 : ci === 0 ? 4 : -3.5);
       return col.map((ch, k) => {
         const y = up ? yEdge - (col.length - k - 1) * step : yEdge + (k + 1) * step - 1;
-        return txt(cx, y, ch, size, INK, {bold, anchor: 'middle'});
+        return txt(cx, y, ch, size, th.text, {bold, anchor: 'middle'});
       }).join('');
     }).join('');
   }
 
   function diagonalLabel(x, yEdge, name, up, bold) {
     const y = up ? yEdge : yEdge + 4;
-    return txt(0, 0, name, fitSize(name, 54, 7.5, bold ? 700 : 400), INK,
+    return txt(0, 0, name, fitSize(name, 54, 7.5, bold ? 700 : 400), th.text,
       {bold, anchor: up ? 'start' : 'end', extra: `transform="translate(${x + (up ? 1 : 3)},${y}) rotate(-60)"`});
   }
 
@@ -141,7 +149,7 @@ const LoopView = (() => {
     const t = snap.tracked, st = snap.stations, stopped = t.phase === 'stopped';
     const eta = new Map(t.etas.map(e => [e.idx, e.min]));
     const slotDir = t.direction === 'inner' ? -1 : 1;
-    let s = `<rect x="${XL - R}" y="${T}" width="${XR - XL + 2 * R}" height="${B - T}" rx="${R}" fill="none" stroke="${GREEN}" stroke-width="${TRACK}"/>`;
+    let s = `<rect x="${XL - R}" y="${T}" width="${XR - XL + 2 * R}" height="${B - T}" rx="${R}" fill="none" stroke="${th.green}" stroke-width="${TRACK}"/>`;
 
     // White notches at both ends point the way the train runs
     [[XL - R, slotDir], [XR + R, -slotDir]].forEach(([x, up]) => {
@@ -156,11 +164,11 @@ const LoopView = (() => {
       if (i === t.next_idx && stopped) return;            // the marker sits here
       const m = eta.get(i);
       if (m !== undefined && m <= MAX_MIN) {
-        s += `<circle cx="${x}" cy="${y}" r="6.4" fill="${i === t.next_idx ? YELLOW : '#fff'}"/>`;
+        s += `<circle cx="${x}" cy="${y}" r="6.4" fill="${i === t.next_idx ? YELLOW : th.chip}"/>`;
         s += txt(x, y + 3, m, 8, INK, {bold: true, anchor: 'middle'});
         if (lastMin && i === lastMin.idx) s += txt(x + DX / 2, y + 5, en ? '(min)' : '(分)', 3.6, INK, {anchor: 'middle'});
       } else {
-        s += `<circle cx="${x}" cy="${y}" r="2.4" fill="#fff"/>`;
+        s += `<circle cx="${x}" cy="${y}" r="2.4" fill="${th.chip}"/>`;
       }
     });
 
@@ -192,19 +200,19 @@ const LoopView = (() => {
     const P = ([x, y]) => `${fx(x).toFixed(1)},${y}`;
     const band = `M${P(OUTER[0])} Q${P(OUTER[1])} ${P(OUTER[2])} L${P(INNER[2])} Q${P(INNER[1])} ${P(INNER[0])} Z`;
 
-    let s = `<path d="${band}" fill="${wipe ? GREY : GREEN}"/>`;
+    let s = `<path d="${band}" fill="${wipe ? th.grey : th.green}"/>`;
     if (wipe) {
       s += `<clipPath id="loopWipe"><rect x="0" y="${HEAD_H}" width="${W}" height="${H - HEAD_H}">
           <animate attributeName="y" from="${H}" to="${HEAD_H}" dur="1.3s" begin="indefinite" fill="freeze"/></rect></clipPath>
-        <path d="${band}" fill="${GREEN}" clip-path="url(#loopWipe)"/>`;
+        <path d="${band}" fill="${th.green}" clip-path="url(#loopWipe)"/>`;
     }
-    s += `<path d="M${P(INNER[0])} Q${P(INNER[1])} ${P(INNER[2])}" fill="none" stroke="${DARK_GREEN}" stroke-width="1.6"/>`;
+    s += `<path d="M${P(INNER[0])} Q${P(INNER[1])} ${P(INNER[2])}" fill="none" stroke="${th.edge}" stroke-width="1.6"/>`;
 
     t.etas.slice(0, ROWS.length).forEach((e, k) => {
       const {u, r, f} = ROWS[k], station = st[e.idx];
       const [cx, cy] = mid(u), x = fx(cx);
       if (!(k === 0 && stopped)) {
-        s += `<circle cx="${x}" cy="${cy}" r="${r}" fill="${k === 0 ? YELLOW : '#fff'}"/>`;
+        s += `<circle cx="${x}" cy="${cy}" r="${r}" fill="${k === 0 ? YELLOW : th.chip}"/>`;
         s += txt(x, cy + r * 0.45, e.min, r * 1.25, INK, {bold: true, anchor: 'middle'});
         if (k === ROWS.length - 1) s += txt(x + 7.5, cy + 2, en ? '(min)' : '(分)', 4, INK);
       }
@@ -215,10 +223,10 @@ const LoopView = (() => {
       const parts = name.split(' ');
       if (en && parts.length === 2 && fitSize(name, room, f) < f * 0.7) {   // Takanawa / Gateway
         const fs = fitSize(parts[0], room, f * 0.6);
-        parts.forEach((p, j) => { s += txt(fx(nx), cy - 1 + j * fs, p, fs, INK, {bold: true, anchor: near}); });
+        parts.forEach((p, j) => { s += txt(fx(nx), cy - 1 + j * fs, p, fs, th.text, {bold: true, anchor: near}); });
       } else {
         const fs = fitSize(name, room, f);
-        s += txt(fx(nx), cy + fs * 0.37, name, fs, INK, {bold: true, anchor: near});
+        s += txt(fx(nx), cy + fs * 0.37, name, fs, th.text, {bold: true, anchor: near});
       }
     });
 
@@ -231,25 +239,26 @@ const LoopView = (() => {
     const bx = flip ? 208 : 5;
     if (tr.length) {
       const [t1, t2] = en ? ['Transfer at', `${next.name_en} Station`] : [`${next.name_ja}駅`, '乗換えのご案内'];
-      s += txt(bx, 118, t1, 7, INK, {bold: !en});
-      s += txt(bx, 128, t2, fitSize(t2, 88, 7.5), INK, {bold: en});
+      s += txt(bx, 118, t1, 7, th.text, {bold: !en});
+      s += txt(bx, 128, t2, fitSize(t2, 88, 7.5), th.text, {bold: en});
       const symbol = (l, x, y) => {
         const code = BADGE_CODE[l.code] || l.code;
-        return `<rect x="${x}" y="${y - 7}" width="9" height="9" rx="${l.shape === 'circle' ? 4.5 : 1}" fill="#fff" stroke="${l.color}" stroke-width="1.4"/>`
+        return `<rect x="${x}" y="${y - 7}" width="9" height="9" rx="${l.shape === 'circle' ? 4.5 : 1}" fill="${th.chip}" stroke="${l.color}" stroke-width="1.4"/>`
           + txt(x + 4.5, y - 0.6, code, code.length > 1 ? 4.6 : 6, INK, {bold: true, anchor: 'middle'});
       };
       const named = tr.length > 7 ? tr.slice(0, 6) : tr;
       named.forEach((l, k) => {
         const y = 140 + k * 10.5;
         const nm = en ? `${l.name} Line`.replace(/ Line Line$/, ' Line') : (typeof LINE_NAME_JA !== 'undefined' && LINE_NAME_JA[l.code]) || l.name;
-        s += symbol(l, bx, y) + txt(bx + 13, y, nm, fitSize(nm, 92, 7.5, 400), INK);
+        s += symbol(l, bx, y) + txt(bx + 13, y, nm, fitSize(nm, 92, 7.5, 400), th.text);
       });
       tr.slice(named.length).forEach((l, k) => { s += symbol(l, bx + k * 12, 140 + named.length * 10.5); });
     }
     return s + note(en, flip ? W - 5 : 5, flip ? 'end' : 'start');
   }
 
-  function render(svg, snap, {view = 'map', tick = 0, bodyEn = false, lines = [], wipe = false} = {}) {
+  function render(svg, snap, {view = 'map', tick = 0, bodyEn = false, lines = [], wipe = false, theme = 'light'} = {}) {
+    th = THEMES[theme] || THEMES.light;
     if (!snap || !snap.tracked) {
       svg.innerHTML = bodyBg() + txt(160, 120, 'No Yamanote train data', 10, '#666', {anchor: 'middle'});
       return;
@@ -260,5 +269,5 @@ const LoopView = (() => {
     if (anim) anim.beginElement();
   }
 
-  return { render };
+  return { render, HEAD_H, H };
 })();
