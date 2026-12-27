@@ -999,7 +999,7 @@ def draw_picker(draw):
                                        radius=2, outline=YELLOW)
             bw = draw_badge(draw, rx+4, row_y+1, item["code"],
                             item["color"], item["text_color"], item["shape"], 18)
-            short = item.get("short", item["code"])[:7]
+            short = item.get("short", item["code"])
             draw_text(draw, rx+4, row_y+19, short, f_xs,
                       WHITE if is_cursor else (150,150,150), max_w=col_w-8)
 
