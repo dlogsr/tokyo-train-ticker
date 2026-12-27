@@ -76,29 +76,32 @@ Copy `.env.example` to `.env` and edit:
 
 Tested on Pi Zero 2 W with Adafruit PiTFT 2.8" (320×240, SPI, `/dev/fb0`).
 
-### Dependencies
+### First-time setup (on the Pi)
 
 ```bash
-sudo apt install -y python3-pil python3-numpy
-sudo pip3 install --break-system-packages httpx
+git clone https://github.com/dlogsr/tokyo-train-ticker.git && cd tokyo-train-ticker
+bash pi/setup.sh                                   # packages, /opt install, display overlay, services
+sudo nano /opt/tokyo-train-ticker/.env             # ODPT_API_KEY / ODPT_CHALLENGE_KEY (optional)
+sudo reboot
+sudo bash /opt/tokyo-train-ticker/pi/setup_touch.sh  # tap the crosshairs to calibrate touch
 ```
 
-### Install as system services
+The display service renders directly to the framebuffer (`/dev/fb0`). No desktop environment needed.
+
+### Deploying updates (from your dev machine)
 
 ```bash
-sudo cp pi/services/train-backend.service /etc/systemd/system/
-sudo cp pi/services/train-display.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable train-backend train-display
-sudo systemctl start train-backend train-display
+pi/deploy.sh --dry-run   # show what would change
+pi/deploy.sh             # sync working tree to /opt, restart services
 ```
 
-The display service waits for the backend to start and renders at 8 FPS directly to the framebuffer. No desktop environment needed.
+The deployed commit is recorded in `/opt/tokyo-train-ticker/VERSION`. Override the target with `PI_HOST=user@host`.
 
 ### Check status
 
 ```bash
-sudo systemctl status train-backend train-display
+sudo systemctl status tokyo-train-backend tokyo-train-display
+sudo journalctl -u tokyo-train-display -f
 ```
 
 ## Makefile

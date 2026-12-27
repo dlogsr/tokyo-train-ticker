@@ -81,4 +81,4 @@ ts_calibrate
 
 echo ""
 echo "Done. Calibration written to /etc/pointercal"
-echo "Restart:  sudo systemctl restart train-display"
+echo "Restart:  sudo systemctl restart tokyo-train-display"

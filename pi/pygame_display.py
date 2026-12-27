@@ -1261,7 +1261,7 @@ def process_touch(x, y):
     if state["confirm_exit"]:
         if 40 <= x <= 140 and 110 <= y <= 150:   # EXIT
             import subprocess
-            subprocess.Popen(["systemctl", "stop", "train-display.service"])
+            subprocess.Popen(["systemctl", "stop", "tokyo-train-display.service"])
             sys.exit(0)
         else:                                      # CANCEL or anywhere else
             state["confirm_exit"] = False
