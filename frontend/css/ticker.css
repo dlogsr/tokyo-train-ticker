@@ -718,3 +718,8 @@ html, body {
   to   { opacity: 1; transform: translateX(0); }
 }
 .train-row { animation: row-in 0.15s ease-out; }
+
+/* ── Loop mode (Train Channel) ──────────────────────────────────────────── */
+#screen.loop-mode #header { display: none; }
+#loop-view { background: #2b2d30; }
+#loop-svg { width: 100%; height: 100%; display: block; cursor: pointer; }

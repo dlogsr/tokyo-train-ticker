@@ -9,12 +9,13 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from odpt_client import ODPTClient
+from loop_tracker import loop_snapshot
 from line_data import LINES, STATIONS
 
 ODPT_KEY = os.getenv("ODPT_API_KEY")  # optional — demo mode if not set
@@ -72,6 +73,15 @@ async def trains_at_station(station_id: str, demo: Optional[bool] = None):
 @app.get("/api/trains/line/{line_code}")
 async def trains_on_line(line_code: str, demo: Optional[bool] = None):
     return await client.get_trains_on_line(line_code, demo=demo)
+
+@app.get("/api/loop/{line_code}")
+async def loop_line(line_code: str, demo: Optional[bool] = None,
+                    track: Optional[str] = None, home: Optional[str] = None):
+    """Loop-line positions + minutes-to-station for one tracked train (JY only)."""
+    snap = await loop_snapshot(client, line_code, demo, track, home)
+    if snap is None:
+        raise HTTPException(status_code=404, detail=f"{line_code} is not a loop line")
+    return snap
 
 @app.get("/api/stations/{station_id}")
 def station_detail(station_id: str):

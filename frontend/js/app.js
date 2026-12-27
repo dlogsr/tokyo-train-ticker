@@ -42,7 +42,7 @@ const DEST_JA = {
 
 const LINE_NAME_JA = {
   "JY":"山手線",       "JC":"中央線",         "JB":"中央・総武線",
-  "JK":"京浜東北線",   "JA":"埼京線",          "JH":"横須賀線",
+  "JK":"京浜東北線",   "JA":"埼京線",          "JH":"湘南新宿ライン",
   "JU":"宇都宮・高崎線","JE":"京葉線",         "JO":"横須賀・総武線",
   "JT":"東海道線",     "JJ":"常磐線快速",     "JN":"南武線",
   "JM":"武蔵野線",     "KN":"京王新線",
@@ -126,6 +126,12 @@ const app = (() => {
   let serverStatus = null;
   const DEMO_PREF_KEY = 'tokyo-ticker-demo';
 
+  // Loop mode (Yamanote): tracked train survives refreshes and Osaki renumbering
+  let loopSnap = null;
+  let loopTrack = null;
+  let loopView = 'map';
+  let loopLang = 0;
+
   // ── Button navigation state ───────────────────────────────────────────────
   let btnNavActive = false;
   let btnCursor = 0;
@@ -134,12 +140,19 @@ const app = (() => {
 
   async function init() {
     startClock();
+    setInterval(() => { loopLang = (loopLang + 1) % 3; if (mode === 'loop') renderLoop(); }, 4000);
     await Promise.all([loadLines(), loadStations()]);
     await checkStatus();
     connectWS();
     selectStation(currentStation);
     buildDevControls();
-    setMode('station');
+    // #loop / #loop-strip open loop mode directly (handy for previews)
+    if (location.hash.startsWith('#loop')) {
+      if (location.hash === '#loop-strip') loopView = 'strip';
+      setMode('loop');
+    } else {
+      setMode('station');
+    }
   }
 
   function startClock() {
@@ -222,6 +235,7 @@ const app = (() => {
   }
 
   function refresh() {
+    if (mode === 'loop') { refreshLoop(); return; }
     if (mode === 'station') wsSend({ mode: 'station', station_id: currentStation, demo: demoMode });
     else wsSend({ mode: 'line', line_code: currentLine, demo: demoMode });
   }
@@ -254,8 +268,13 @@ const app = (() => {
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
     closeStationPicker();
     closeLinePicker();
+    document.getElementById('screen').classList.toggle('loop-mode', m === 'loop');
 
-    if (m === 'station') {
+    if (m === 'loop') {
+      document.getElementById('loop-view').classList.add('active');
+      document.getElementById('btn-loop').classList.add('active');
+      renderLoop();
+    } else if (m === 'station') {
       document.getElementById('station-board').classList.add('active');
       document.getElementById('btn-station').classList.add('active');
       const devRow = document.getElementById('dev-line-row');
@@ -602,6 +621,43 @@ const app = (() => {
     </div>`;
   }
 
+  // ── Loop mode ─────────────────────────────────────────────────────────────────
+
+  async function refreshLoop() {
+    const q = new URLSearchParams({ demo: demoMode, home: currentStation });
+    if (loopTrack) q.set('track', loopTrack);
+    try {
+      loopSnap = await fetch(`${API}/api/loop/JY?${q}`).then(r => r.json());
+      loopTrack = loopSnap.tracked ? loopSnap.tracked.train_number : null;
+    } catch (e) {
+      setDevStatus('Loop fetch failed');
+    }
+    renderLoop();
+  }
+
+  function renderLoop() {
+    if (mode !== 'loop') return;
+    LoopView.render(document.getElementById('loop-svg'), loopSnap,
+                    { view: loopView, lang: loopLang, lines: allLines });
+  }
+
+  function toggleLoopView() {
+    loopView = loopView === 'map' ? 'strip' : 'map';
+    renderLoop();
+  }
+
+  function cycleLoopTrain(delta) {
+    // Step through trains in order around the loop, keeping the same direction
+    if (!loopSnap || !loopSnap.tracked) return;
+    const dir = loopSnap.tracked.direction;
+    const sign = dir === 'inner' ? 1 : -1;
+    const pos = t => ((t.to_idx === null ? t.from_idx : t.from_idx + sign * 0.5) * sign + 30) % 30;
+    const same = loopSnap.trains.filter(t => t.direction === dir).sort((a, b) => pos(a) - pos(b));
+    const i = same.findIndex(t => t.train_number === loopTrack);
+    const next = same[(i + delta + same.length) % same.length];
+    if (next) { loopTrack = next.train_number; refreshLoop(); }
+  }
+
   // ── Station picker ────────────────────────────────────────────────────────────
 
   function openStationPicker() {
@@ -746,6 +802,10 @@ const app = (() => {
       }
       updateCursorHighlight();
 
+    } else if (mode === 'loop') {
+      if (btn === 4) toggleLoopView();
+      else cycleLoopTrain(btn === 2 ? 1 : -1);
+
     } else if (mode === 'station') {
       const list = document.getElementById('train-list');
       if (btn === 1)      list.scrollTop -= 18;
@@ -787,7 +847,7 @@ const app = (() => {
     return `rgb(${r},${g},${b})`;
   }
 
-  return { init, toggleDemo, setMode, selectStation, selectLine, selectPlatform, togglePltPopup, openStationPicker, openLinePicker, _pickStation, _pickLine, _selectLineTrain, simButton };
+  return { init, toggleDemo, setMode, selectStation, selectLine, selectPlatform, togglePltPopup, openStationPicker, openLinePicker, _pickStation, _pickLine, _selectLineTrain, simButton, toggleLoopView };
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

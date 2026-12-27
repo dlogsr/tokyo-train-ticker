@@ -68,6 +68,11 @@
         <div id="tracker-trains"></div>
       </div>
 
+      <!-- Loop mode (Yamanote, Train Channel style) -->
+      <div id="loop-view" class="mode-view">
+        <svg id="loop-svg" viewBox="0 0 320 220" preserveAspectRatio="none" onclick="app.toggleLoopView()"></svg>
+      </div>
+
       <!-- Station picker overlay -->
       <div id="station-picker" class="overlay hidden">
         <div class="overlay-title">SELECT STATION</div>
@@ -87,6 +92,7 @@
     <div id="footer">
       <button class="nav-btn active" id="btn-station" onclick="app.setMode('station')">STN</button>
       <button class="nav-btn" id="btn-line" onclick="app.setMode('line')">LINE</button>
+      <button class="nav-btn" id="btn-loop" onclick="app.setMode('loop')">LOOP</button>
       <button class="nav-btn" id="btn-pick-station" onclick="app.openStationPicker()">PICK</button>
       <button id="demo-badge" class="demo-badge" onclick="app.toggleDemo()" title="Toggle demo / live data">DEMO</button>
     </div>
@@ -122,6 +128,7 @@
     <div class="dev-row"><span>Status:</span><span id="dev-status">Connecting...</span></div>
   </div>
 
+  <script src="js/loop.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
