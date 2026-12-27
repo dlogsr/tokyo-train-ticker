@@ -74,6 +74,7 @@ FOOTER_Y = SCREEN_H - FOOTER_H
 STRIP_H  = 24
 COL_H    = 15
 ROW_H    = 22
+LINE_ROW_H = 32   # LINE mode: two text rows per train, five trains
 
 # ── Car formation data ────────────────────────────────────────────────────────
 CARS = {
@@ -858,10 +859,12 @@ def draw_line_tracker(draw):
         f_cjk = get_cjk_font(11)
         draw.text((nx, HERO_TOP+6), lnj, font=f_cjk, fill=(140, 115, 50))
         nx += text_w(draw, lnj, f_cjk) + 4
-    draw.text((nx, HERO_TOP+7), line_obj.get("name","").upper(),
-              font=get_font("sm"), fill=bright)
     cnt = f"{len(trains)} trains"
     cw = text_w(draw, cnt, get_font("xs"))
+    name  = line_obj.get("name","").upper()
+    room  = SCREEN_W - cw - 12 - nx
+    small = text_w(draw, name, get_font("sm")) > room
+    draw_text(draw, nx, HERO_TOP + (8 if small else 7), name, get_font("xs" if small else "sm"), bright, max_w=room)
     draw.text((SCREEN_W - cw - 4, HERO_TOP+8), cnt, font=get_font("xs"), fill=DIM)
 
     sel_idx = state["line_selected_idx"]
@@ -891,35 +894,39 @@ def draw_line_tracker(draw):
             row_y += ROW_H
     else:
         row_y = HERO_TOP + 26
-        row_h = 34
+        row_h = LINE_ROW_H
         f_xs  = get_font("xs")
-        f_sm  = get_font("sm")
-        for t in trains[:5]:
+        for i, t in enumerate(trains[:5]):
             if row_y + row_h > FOOTER_Y:
                 break
-            bg = (10,10,10) if trains.index(t)%2==0 else BLACK
+            bg = (10,10,10) if i % 2 == 0 else BLACK
             draw.rectangle([0, row_y, SCREEN_W, row_y+row_h], fill=bg)
             draw.rectangle([0, row_y, 3, row_y+row_h], fill=color)
             draw.line([0, row_y+row_h-1, SCREEN_W, row_y+row_h-1], fill=BORDER)
-            draw.text((6, row_y+2), f"#{t.get('train_number','')}", font=f_xs, fill=DIM)
-            dest_en = ("→ " + t.get("destination","")).upper()
-            draw_dest(draw, 6, row_y+14, dest_en, f_xs, bright, max_w=244)
+            # Top: number, destination, delay
+            num = f"#{t.get('train_number','')}"
+            draw.text((7, row_y+1), num, font=f_xs, fill=DIM)
+            dx = 7 + text_w(draw, num, f_xs) + 6
+            delay_w = 0
             if t.get("delay_min",0) > 0:
                 ds = f"+{t['delay_min']}m"
-                dw = text_w(draw, ds, f_xs)
-                draw.text((SCREEN_W-dw-4, row_y+2), ds, font=f_xs, fill=ORANGE)
-            from_s = t.get("from_station","").upper()[:7]
-            to_s   = t.get("to_station","").upper()[:7]
-            px = 4; py = row_y + 26
-            draw.text((px, py), from_s, font=f_xs, fill=(70,70,70))
-            px += text_w(draw, from_s, f_xs) + 3
-            draw.line([px, py+4, px+12, py+4], fill=(50,50,50))
-            px += 14
-            draw.ellipse([px-3, py+1, px+3, py+7], fill=color)
-            px += 7
-            draw.line([px, py+4, px+12, py+4], fill=(40,40,40))
-            px += 14
-            draw.text((px, py), to_s, font=f_xs, fill=(110,110,110))
+                delay_w = text_w(draw, ds, f_xs) + 6
+                draw.text((SCREEN_W-delay_w+2, row_y+1), ds, font=f_xs, fill=ORANGE)
+            dest_en = ("→ " + t.get("destination","")).upper()
+            draw_dest(draw, dx, row_y+1, dest_en, f_xs, bright, max_w=SCREEN_W-delay_w-dx)
+            # Bottom: at a station, or between two
+            from_s = t.get("from_station","").upper()[:15]
+            to_s   = t.get("to_station","").upper()[:15]
+            px, py = 7, row_y + 16
+            if not to_s:
+                draw.ellipse([px, py+5, px+6, py+11], fill=color)
+                px += 11
+            draw.text((px, py), from_s, font=f_xs, fill=(120,120,120))
+            if to_s:
+                px += text_w(draw, from_s, f_xs) + 4
+                draw.line([px, py+8, px+26, py+8], fill=(60,60,60))
+                draw.ellipse([px+10, py+5, px+16, py+11], fill=color)
+                draw.text((px+30, py), to_s, font=f_xs, fill=(120,120,120))
             row_y += row_h
 
 def draw_picker(draw):
@@ -1342,7 +1349,10 @@ def process_touch(x, y):
     if state["picker_open"]:
         list_top = HERO_TOP + 14
         row_h = 24 if state["picker_type"] == "station" else 36
-        idx = (y - list_top) // row_h + state["picker_scroll"]
+        idx = (y - list_top) // row_h
+        if state["picker_type"] == "line":       # three columns
+            idx = idx * 3 + min(2, x // (SCREEN_W // 3))
+        idx += state["picker_scroll"]
         results = state["picker_results"]
         if 0 <= idx < len(results):
             item = results[idx]
@@ -1390,7 +1400,7 @@ def process_touch(x, y):
             state["line_selected_idx"] = -1
             return
         list_top = HERO_BOT if sel >= 0 else HERO_TOP + 26
-        row_h    = ROW_H    if sel >= 0 else 34
+        row_h    = ROW_H    if sel >= 0 else LINE_ROW_H
         idx = (y - list_top) // row_h
         if sel >= 0:
             others = [i for i in range(len(trains)) if i != sel]
