@@ -26,7 +26,7 @@ html, body {
   flex-shrink: 0;
 }
 
-@media (max-width: 320px) {
+@media (max-width: 480px) {   /* phones and the Android app: fill the screen */
   html, body { background: #000; align-items: flex-start; }
   #screen { border: none; width: 100vw; height: 100vh; }
   .dev-only { display: none !important; }
