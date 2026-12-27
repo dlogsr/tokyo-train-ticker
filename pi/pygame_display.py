@@ -1022,6 +1022,12 @@ def draw_exit_confirm(draw):
 
 FOOTER_BW = SCREEN_W // len(FOOTER_BUTTONS)
 
+def footer_active():
+    """LINE and PICK open a picker before the mode changes; light them meanwhile."""
+    if state["picker_open"]:
+        return "line" if state["picker_type"] == "line" else "pick"
+    return state["mode"]
+
 def draw_footer(draw):
     draw.rectangle([0, FOOTER_Y, SCREEN_W, SCREEN_H], fill=(8,8,8))
     draw.line([0, FOOTER_Y, SCREEN_W, FOOTER_Y], fill=BORDER)
@@ -1032,9 +1038,10 @@ def draw_footer(draw):
         draw.rectangle([0, FOOTER_Y, bar_w, FOOTER_Y + 2], fill=ORANGE)
     f = get_font("md")
     ty = FOOTER_Y + (FOOTER_H - f.size) // 2
+    current = footer_active()
     for i, (label, action) in enumerate(FOOTER_BUTTONS):
         bx     = i * FOOTER_BW
-        active = (action == state["mode"])
+        active = (action == current)
         brect  = [bx + 2, FOOTER_Y + 3, bx + FOOTER_BW - 2, SCREEN_H - 3]
         if active:
             draw.rounded_rectangle(brect, radius=3, fill=(20,20,20))
@@ -1449,7 +1456,7 @@ def main():
     interval = 1.0 / FPS
     print(f"Tokyo Train Ticker → {FB_DEV}  ({SCREEN_W}x{SCREEN_H})")
 
-    global _last_tap_pos, _last_tap_time, _service_start_time
+    global _last_tap_pos, _last_tap_time, _service_start_time, _current_img
     _service_start_time = time.time()
     _init_backlight()
 
@@ -1467,6 +1474,10 @@ def main():
                         _last_tap_pos = (event[1], event[2])
                         _last_tap_time = time.time()
                         process_touch(event[1], event[2])
+                        if event[2] >= FOOTER_Y and _current_img is not None:
+                            # Show the press now; a full redraw can take a second
+                            draw_footer(ImageDraw.Draw(_current_img))
+                            flush(_current_img)
                     elif event[0] == "scroll" and age >= 5.0:
                         process_scroll(event[1])
                 except Exception as e:
