@@ -7,11 +7,13 @@ from PIL import Image, ImageFilter, ImageOps
 _ATLAS = Path(__file__).resolve().parents[1] / "frontend/pensta/frames.png"
 _CELL, _SIZE = 144, 72
 _PHASES = ("next", "arriving", "stopped")
-# Four frames per second; row 0 is the most expressive frame (also used by the widget).
+_CONDUCTOR = 1
+# Four frames per second. Repeat the conductor's signals while the train
+# remains in the same phase; waves and waddles are short greetings.
 _MOTION = (
-    ((0,), (0,), (1, 0, 1, 0, 1)),  # platform wave
-    ((1, 0, 2, 1), (1, 2, 0), (0,)),  # conductor
-    ((1, 0, 2, 1), (0,), (1, 0, 1)),  # little waddle
+    ((0,), (0,), (1, 0, 1, 0, 1)),
+    ((1, 0, 0, 2, 1, 1, 1, 1), (1, 2, 0, 0, 0, 2, 1, 1), (0, 0, 1, 2, 1, 0, 0, 0)),
+    ((1, 0, 2, 1), (0,), (1, 0, 1)),
 )
 
 
@@ -60,8 +62,8 @@ class Pensta:
         inner = target[2] == "inner"
         sequence = _MOTION[self.routine][phase]
         age = max(0, int((now - self.since) * 4))
-        art = _sprite(self.routine * len(_PHASES) + phase, sequence[min(age, len(sequence) - 1)],
-                      inner, theme == "dark")
+        step = age % len(sequence) if self.routine == _CONDUCTOR else min(age, len(sequence) - 1)
+        art = _sprite(self.routine * len(_PHASES) + phase, sequence[step], inner, theme == "dark")
         img = frame.copy()
         # Pi transfer rows start slightly closer to the sprite than on the web.
         x = 137 if inner else img.width - 137

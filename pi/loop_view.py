@@ -395,8 +395,7 @@ class LoopScreen:
             c.text(W / 2, H / 2, "Loading…" if not snap else "No Yamanote train data", 11, c.th["note"], anchor="m")
             return c.finish()
         tick, view = self._tick(), self.view()
-        now = time.monotonic()
-        self.pensta.update(snap, now, restart=view == "strip" and self.shown != "strip")
+        strip_entered = view == "strip" and self.shown != "strip"
         en = tick // BODY_TICKS % 4 >= 2
         key = (id(snap), view, tick, en, self.theme, len(lines), datetime.now(JST).minute)
         if key != self.key:
@@ -407,7 +406,10 @@ class LoopScreen:
                 self.wipe_at = time.monotonic()
             self.key, self.shown = key, view
 
+        # A cold scene draw can take several frame intervals on the Pi Zero.
+        # Start a new gesture when its first frame can actually be shown.
         now = time.monotonic()
+        self.pensta.update(snap, now, restart=strip_entered)
         blink_off = snap["tracked"]["phase"] != "stopped" and now % 1.0 > 0.6
         img = self.frames[1 if blink_off else 0]
         if self.grey:

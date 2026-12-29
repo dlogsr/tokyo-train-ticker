@@ -113,9 +113,9 @@ def device_atlas(parts, output):
             body = layer(pose, 'translate(-19,-44)')
             if routine == 1:
                 part(body, 'conductor')
-                angle = ((26, 0, 14), (0, -74, -36), (0, 0, 0))[phase][row]
+                angle = ((26, 0, 14), (0, -54, -25), (0, 13, 26))[phase][row]
                 arm = layer(body, f'translate(13,22) rotate({angle})')
-                placement = ('translate(-6,1.5)', 'translate(-4,1)', 'translate(-4,2) rotate(-78)')[phase]
+                placement = ('translate(-6,1.5)', 'translate(-4,1)', 'translate(-4,2) rotate(150)')[phase]
                 part(layer(arm, placement), 'watch' if phase == 0 else 'flag')
                 part(arm, 'conductor-arm')
             else:
