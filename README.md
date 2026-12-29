@@ -8,10 +8,12 @@ Real-time Tokyo train departure board for Raspberry Pi + Adafruit PiTFT 2.8" (32
 
 - **Station mode** — next trains at a station, platform filter, 60-min lookahead
 - **Line mode** — all current trains on a line with journey and delay info
-- **Loop mode** — follows one Yamanote train around the loop, styled after JR's in-train display (map and next-stops views, light/dark; tap the header to switch theme)
+- **Loop mode** — follows one Yamanote train around the loop, styled after JR's in-train display (map and next-stops views, light/dark; tap the header to switch theme). On the angled next-stops strip, Pensta cycles through Wave, Conductor, and Waddle when the tracked train or its next stop changes.
 - **Demo mode** — realistic simulated data with peak-hour headways, no API key needed
 - **Pi display** — direct `/dev/fb0` framebuffer rendering via Pillow, no X11/SDL required
 - **Touch input** — capacitive touchscreen support for navigation on Pi
+
+Pensta animates on the web (including the Android app) and the Pi. The wide Android widget uses a still pose for the current train phase. The artwork is drawn in `frontend/pensta/draw.py`; regenerate the web SVG and both device atlases with `python3 frontend/pensta/draw.py --devices` (ImageMagick required only to regenerate the atlases).
 
 ## Screenshots
 

@@ -1,12 +1,18 @@
 package com.tokyotrainticker.app.widget
 
+import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import com.tokyotrainticker.app.R
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -26,7 +32,7 @@ import kotlin.math.sin
 class LoopRenderer(
     private val snap: LoopSnapshot,
     private val english: Boolean,
-    dark: Boolean,
+    private val dark: Boolean,
     private val updatedAt: String,
 ) {
     private class Theme(
@@ -43,7 +49,10 @@ class LoopRenderer(
     private val stopped = snap.phase == "stopped"
     private val next = snap.stations[snap.nextIdx]
 
-    fun draw(widthPx: Int, heightPx: Int, strip: Boolean, cornerPx: Float): Bitmap {
+    fun draw(
+        widthPx: Int, heightPx: Int, strip: Boolean, cornerPx: Float,
+        resources: Resources, routine: PenstaRoutine,
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         c = Canvas(bitmap)
         c.clipPath(Path().apply {
@@ -58,7 +67,10 @@ class LoopRenderer(
         headH = if (compact) 50f else (h * 0.28f).coerceIn(44f, 58f)
         when {
             compact -> drawStopList()
-            strip -> drawStrip()
+            strip -> {
+                drawStrip()
+                loadPenstaAtlas(resources)?.let { drawPensta(it, routine) }
+            }
             else -> drawMap()
         }
         if (compact) drawCompactHeader() else drawHeader()
@@ -321,7 +333,48 @@ class LoopRenderer(
         marker(fx(mx), my, atan2(ay - my, fx(ax) - fx(mx)), if (stopped) 11f * k else 9f * k)
     }
 
+    private fun drawPensta(atlas: Bitmap, routine: PenstaRoutine) {
+        val phase = when (snap.phase) {
+            "arriving" -> 1
+            "stopped" -> 2
+            else -> 0
+        }
+        // RemoteViews shows a static bitmap: use the representative frame in the first row.
+        val left = (routine.ordinal * 3 + phase) * PENSTA_CELL
+        val src = Rect(left, 0, left + PENSTA_CELL, PENSTA_CELL)
+        // Stay inside the curve when the widget body is shallow.
+        val body = h - headH
+        if (body <= 0f) return
+        val scale = 1.5f * (body / 165f).coerceAtMost(1f)
+        val dst = RectF(-24f * scale, -46f * scale, 24f * scale, 2f * scale)
+        val spritePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+        c.save()
+        c.translate(if (snap.inner) 134f else W - 134f, h + 2f)
+        if (snap.inner) c.scale(-1f, 1f)
+        if (dark) {
+            // Offset copies of the alpha silhouette give dark art a light outline on a bitmap Canvas.
+            spritePaint.colorFilter = PorterDuffColorFilter(th.text, PorterDuff.Mode.SRC_IN)
+            for ((dx, dy) in PENSTA_OUTLINE) {
+                dst.offset(dx, dy)
+                c.drawBitmap(atlas, src, dst, spritePaint)
+                dst.offset(-dx, -dy)
+            }
+            spritePaint.colorFilter = null
+        }
+        c.drawBitmap(atlas, src, dst, spritePaint)
+        c.restore()
+    }
+
     private companion object {
+        const val PENSTA_CELL = 144
+        val PENSTA_OUTLINE = listOf(-1f to 0f, 1f to 0f, 0f to -1f, 0f to 1f)
+        var penstaAtlas: Bitmap? = null
+
+        @Synchronized
+        fun loadPenstaAtlas(resources: Resources): Bitmap? =
+            penstaAtlas ?: BitmapFactory.decodeResource(resources, R.drawable.pensta_frames).also { penstaAtlas = it }
+
         const val W = 320f
         const val COMPACT_W = 170f
         const val N = 30

@@ -126,11 +126,17 @@ class TrainWidgetProvider : AppWidgetProvider() {
 
         if (Prefs.isWidgetLoop(context, appWidgetId)) {
             val cached = Prefs.getLoopCache(context, appWidgetId)
-                ?.takeIf { System.currentTimeMillis() - it.second < LOOP_TRACK_MAX_AGE_MS }
-            val track = cached?.let { LoopSnapshot.parse(it.first)?.trainNumber }
+            val previous = cached?.let { LoopSnapshot.parse(it.json) }
+            val track = if (cached != null && cached.home == stationId &&
+                System.currentTimeMillis() - cached.time < LOOP_TRACK_MAX_AGE_MS
+            ) previous?.trainNumber else null
             val json = BackendClient.fetchLoop(backendUrl, stationId, track)
-            if (json != null && LoopSnapshot.parse(json) != null) Prefs.setLoopCache(context, appWidgetId, json)
-            drawLoop(context, appWidgetManager, appWidgetId)
+            val snap = json?.let(LoopSnapshot::parse)
+            if (snap != null) {
+                val routine = snap.penstaRoutineAfter(previous, cached?.routine ?: PenstaRoutine.WAVE)
+                Prefs.setLoopCache(context, appWidgetId, stationId, backendUrl, cached, json, routine)
+            }
+            if (Prefs.isWidgetLoop(context, appWidgetId)) drawLoop(context, appWidgetManager, appWidgetId)
             return
         }
 
@@ -142,7 +148,7 @@ class TrainWidgetProvider : AppWidgetProvider() {
     /** Draws the last good snapshot; its update time is part of the picture. */
     private fun drawLoop(context: Context, appWidgetManager: AppWidgetManager, id: Int) {
         val cache = Prefs.getLoopCache(context, id)
-        val snap = cache?.let { LoopSnapshot.parse(it.first) }
+        val snap = cache?.let { LoopSnapshot.parse(it.json) }
         val views: RemoteViews
         if (snap == null) {
             views = RemoteViews(context.packageName, R.layout.widget_compact)
@@ -157,10 +163,10 @@ class TrainWidgetProvider : AppWidgetProvider() {
             // Portrait size is min width x max height
             val w = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).coerceAtLeast(110) * dm.density
             val h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).coerceAtLeast(110) * dm.density
-            val time = DateFormat.getTimeFormat(context).format(Date(cache.second))
+            val time = DateFormat.getTimeFormat(context).format(Date(cache.time))
             val bitmap = LoopRenderer(
                 snap, Prefs.isLoopEnglish(context, id), Prefs.isLoopDark(context, id), time,
-            ).draw(w.toInt(), h.toInt(), Prefs.isLoopStrip(context, id), 16 * dm.density)
+            ).draw(w.toInt(), h.toInt(), Prefs.isLoopStrip(context, id), 16 * dm.density, context.resources, cache.routine)
             views = RemoteViews(context.packageName, R.layout.widget_loop)
             views.setImageViewBitmap(R.id.loopImage, bitmap)
             views.setOnClickPendingIntent(R.id.loopHeaderTap, openAppPendingIntent(context, loop = true))

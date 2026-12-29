@@ -129,6 +129,8 @@ const app = (() => {
   // Loop mode (Yamanote): tracked train survives refreshes and Osaki renumbering
   let loopSnap = null;
   let loopTrack = null;
+  const PENSTA_ROUTINES = ['wave', 'conductor', 'waddle'];
+  let penstaRoutine = 0;
   // Like the real display: header language steps every 3 s, and the body rotates
   // map → strip → map (English) → strip (English) every 12 s. A tap holds a view.
   let loopTick = 0;
@@ -643,6 +645,14 @@ const app = (() => {
     try {
       const snap = await fetch(`${API}/api/loop/JY?${q}`).then(r => r.json());
       if (loopTrack !== asked) return;   // another train was picked meanwhile
+      const prev = loopSnap?.tracked, next = snap.tracked;
+      if (prev && next) {
+        const sameTrain = loopSnap.demo === snap.demo && prev.direction === next.direction
+          && (prev.train_number === next.train_number || prev.train_number === next.handoff_from);
+        if (!sameTrain || next.next_idx !== prev.next_idx) {
+          penstaRoutine = (penstaRoutine + 1) % PENSTA_ROUTINES.length;
+        }
+      }
       loopSnap = snap;
       loopTrack = loopSnap.tracked ? loopSnap.tracked.train_number : null;
     } catch (e) {
@@ -661,6 +671,7 @@ const app = (() => {
       lines: allLines,
       wipe: view !== 'map' && loopShownView !== view,
       theme: loopTheme,
+      pensta: PENSTA_ROUTINES[penstaRoutine],
     });
     loopShownView = loopSnap ? view : null;
   }

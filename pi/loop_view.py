@@ -12,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 
 from PIL import Image, ImageDraw, ImageFont
 
+from pensta import Pensta
+
 W, H, HEAD_H, SS, N = 320, 208, 58, 3, 30
 YELLOW, INK, WHITE = "#f7b519", "#1c2026", "#ffffff"   # INK: text on bubbles, badges and the band
 THEMES = {   # keep in step with frontend/js/loop.js
@@ -159,10 +161,13 @@ def _marker(c, x, y, ang, h, stopped):
         c.poly(place([(-.7, -1), (.1, -1), (.7, 0), (.1, 1), (-.7, 1), (-.1, 0)]), c.th["red"])
 
 
-def _note(c, en, x, anchor):
-    s = ("Transfer and waiting times are not included. Times may differ by train." if en
-         else "のりかえ、待合せ時間は含まれません。電車により多少時間が異なります。")
-    c.text(x, H - 2.5, s, _fit(s, 172, 5.5, False), c.th["note"], anchor=anchor)
+def _note(c, en, x, anchor, wrap=False):
+    parts = (("Transfer and waiting times are not included.", "Times may differ by train.") if en
+             else ("のりかえ、待合せ時間は含まれません。", "電車により多少時間が異なります。"))
+    lines = parts if wrap else ((" " if en else "").join(parts),)
+    for i, s in enumerate(lines):
+        y = H - 2.5 - 6 * (len(lines) - 1 - i)
+        c.text(x, y, s, _fit(s, 100 if wrap else 172, 5.5, False), c.th["note"], anchor=anchor)
 
 
 # ── Loop map ─────────────────────────────────────────────────────────────────
@@ -323,7 +328,7 @@ def _strip(c, snap, en, lines, line_ja, band):
             c.text(bx + 13, y, nm, _fit(nm, 92, 8, False), c.th["text"])
         for k, l in enumerate(tr[len(named):]):
             symbol(l, bx + k * 12.5, y0 + len(named) * step)
-    _note(c, en, W - 5 if flip else 5, near)
+    _note(c, en, W - 5 if flip else 5, "r" if flip else "l", wrap=True)
 
     mu = ROWS[0][0] if stopped else 0.94
     (mx, my), (ax, ay) = _mid(mu), _mid(mu - 0.02)
@@ -347,6 +352,7 @@ class LoopScreen:
     def __init__(self, line_ja):
         self.line_ja = line_ja
         self.key = self.frames = self.grey = self.shown = None
+        self.pensta = Pensta()
         self.held, self.hold_until, self.wipe_at = None, 0.0, 0.0
         try:
             self.theme = open(THEME_FILE).read().strip()
@@ -389,6 +395,8 @@ class LoopScreen:
             c.text(W / 2, H / 2, "Loading…" if not snap else "No Yamanote train data", 11, c.th["note"], anchor="m")
             return c.finish()
         tick, view = self._tick(), self.view()
+        now = time.monotonic()
+        self.pensta.update(snap, now, restart=view == "strip" and self.shown != "strip")
         en = tick // BODY_TICKS % 4 >= 2
         key = (id(snap), view, tick, en, self.theme, len(lines), datetime.now(JST).minute)
         if key != self.key:
@@ -399,14 +407,16 @@ class LoopScreen:
                 self.wipe_at = time.monotonic()
             self.key, self.shown = key, view
 
+        now = time.monotonic()
+        blink_off = snap["tracked"]["phase"] != "stopped" and now % 1.0 > 0.6
+        img = self.frames[1 if blink_off else 0]
         if self.grey:
-            done = (time.monotonic() - self.wipe_at) / WIPE_S
+            done = (now - self.wipe_at) / WIPE_S
             if done < 1:
                 y = round(H - done * (H - HEAD_H))       # green fills upwards from the train
                 img = self.grey.copy()
                 if y < H:
                     img.paste(self.frames[0].crop((0, y, W, H)), (0, y))
-                return img
-            self.grey = None
-        blink_off = snap["tracked"]["phase"] != "stopped" and time.monotonic() % 1.0 > 0.6
-        return self.frames[1 if blink_off else 0]
+            else:
+                self.grey = None
+        return self.pensta.overlay(img, self.theme, now) if view == "strip" else img

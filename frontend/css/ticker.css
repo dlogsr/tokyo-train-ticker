@@ -725,3 +725,30 @@ html, body {
 #loop-svg { width: 100%; height: 100%; display: block; cursor: pointer; }
 @keyframes loop-blink { 0%, 60% { opacity: 1; } 61%, 100% { opacity: 0; } }
 .loop-blink { animation: loop-blink 1s infinite; }
+
+.loop-pensta { pointer-events: none; }
+.loop-pensta.dark { filter: drop-shadow(0 0 0.65px #eceef6); }
+@media (prefers-reduced-motion: no-preference) {
+  .loop-pensta.wave.arriving .pensta-body { animation: pensta-turn 0.4s ease-out both; }
+  .loop-pensta.wave.stopped .pensta-flipper { animation: pensta-wave 0.38s ease-in-out 2; }
+  .loop-pensta.conductor.next .pensta-gesture { animation: pensta-watch 0.8s ease-in-out; }
+  .loop-pensta.conductor.arriving .pensta-gesture { animation: pensta-raise 0.38s ease-out; }
+  .loop-pensta.waddle .pensta-body { transform: translateX(-4px); }
+  .loop-pensta.waddle.next .pensta-body { animation: pensta-waddle 0.95s ease-in-out; }
+  .loop-pensta.waddle.next .pensta-step-front { animation: pensta-step 0.48s ease-out; }
+  .loop-pensta.waddle.next .pensta-step-back { animation: pensta-step 0.48s 0.47s ease-out; }
+  .loop-pensta.waddle.stopped .pensta-body { animation: pensta-bow 0.65s ease-in-out; }
+}
+
+@keyframes pensta-turn { to { transform: rotate(-5deg); } }
+@keyframes pensta-wave { 50% { transform: rotate(24deg); } }
+@keyframes pensta-watch { 45%, 65% { transform: rotate(26deg); } }
+@keyframes pensta-raise { from { transform: rotate(-74deg); } }
+@keyframes pensta-step { 50% { transform: translateY(-1.8px); } }
+@keyframes pensta-waddle {
+  0% { transform: none; }
+  25% { transform: translateX(-1px) rotate(-6deg); }
+  50% { transform: translateX(-2px) rotate(2deg); }
+  75% { transform: translateX(-3px) rotate(6deg); }
+}
+@keyframes pensta-bow { 45%, 60% { transform: translateX(-4px) scaleY(0.92) rotate(-8deg); } }

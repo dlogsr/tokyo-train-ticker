@@ -11,6 +11,7 @@
  *   bodyEn: English body labels (the real display alternates these separately)
  *   wipe:   animate the strip's band from grey to green
  *   theme:  'light' (as on the train) or 'dark'
+ *   pensta: the current strip routine: 'wave', 'conductor' or 'waddle'
  */
 const LoopView = (() => {
   const W = 320, H = 220, HEAD_H = 62, N = 30;
@@ -105,9 +106,13 @@ const LoopView = (() => {
     return `${g}<polygon class="loop-blink" points="${-h * 0.7},${-h} ${h * 0.1},${-h} ${h * 0.7},0 ${h * 0.1},${h} ${-h * 0.7},${h} ${-h * 0.1},0" fill="${th.red}"/></g>`;
   }
 
-  const note = (en, x, anchor) => txt(x, 217, en
-    ? 'Transfer and waiting times are not included. Times may differ by train.'
-    : 'のりかえ、待合せ時間は含まれません。電車により多少時間が異なります。', 5, th.note, {anchor});
+  function note(en, x, anchor, wrap = false) {
+    const parts = en
+      ? ['Transfer and waiting times are not included.', 'Times may differ by train.']
+      : ['のりかえ、待合せ時間は含まれません。', '電車により多少時間が異なります。'];
+    const lines = wrap ? parts : [parts.join(en ? ' ' : '')];
+    return lines.map((line, i) => txt(x, 217 - 6 * (lines.length - 1 - i), line, 5, th.note, {anchor})).join('');
+  }
 
   // ── Loop map ──────────────────────────────────────────────────────────────
 
@@ -255,10 +260,45 @@ const LoopView = (() => {
       });
       tr.slice(named.length).forEach((l, k) => { s += symbol(l, bx + k * 12, 140 + named.length * 10.5); });
     }
-    return s + note(en, flip ? W - 5 : 5, flip ? 'end' : 'start');
+    return s + note(en, flip ? W - 5 : 5, flip ? 'end' : 'start', true);
   }
 
-  function render(svg, snap, {view = 'map', tick = 0, bodyEn = false, lines = [], wipe = false, theme = 'light'} = {}) {
+  // Keep the sprite outside the scene group so language/ETA redraws don't
+  // restart its animation. Coordinates are relative to Pensta's feet.
+  const penstaPart = (name, cls = '') => `<use href="pensta/art.svg#${name}" class="${cls}"/>`;
+  const standardPensta = penstaPart('far-foot', 'pensta-step-back') + penstaPart('near-foot', 'pensta-step-front')
+    + `<g transform="translate(10.2,18)">${penstaPart('wave-flipper', 'pensta-flipper')}</g>`
+    + penstaPart('leaning');
+  function conductorPensta(phase) {
+    const prop = phase === 'next' ? penstaPart('watch') : penstaPart('flag');
+    const placement = {next: 'translate(-6,1.5)', arriving: 'translate(-4,1)', stopped: 'translate(-4,2) rotate(-78)'};
+    return penstaPart('conductor') + `<g transform="translate(13,22)"><g class="pensta-gesture">
+      <g transform="${placement[phase]}">${prop}</g>${penstaPart('conductor-arm')}
+    </g></g>`;
+  }
+
+  function renderPensta(svg, t, view, theme, routine) {
+    let sprite = svg.children[1];
+    if (view === 'map') { sprite?.remove(); return; }
+    if (!sprite) {
+      sprite = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      sprite.setAttribute('aria-hidden', 'true');
+      svg.appendChild(sprite);
+    }
+    const outer = t.direction === 'outer';
+    const x = outer ? W - 134 : 134;
+    const y = H + 2 + (view === 'both' ? H - HEAD_H : 0);
+    sprite.setAttribute('transform', `translate(${x},${y}) scale(${outer ? 1.5 : -1.5},1.5)`);
+    sprite.setAttribute('class', `loop-pensta ${theme} ${routine} ${t.phase}`);
+    const pose = `${t.train_number}:${t.next_idx}:${routine}:${t.phase}`;
+    if (sprite.dataset.pose !== pose) {
+      sprite.dataset.pose = pose;
+      const art = routine === 'conductor' ? conductorPensta(t.phase) : standardPensta;
+      sprite.innerHTML = `<g class="pensta-body"><g transform="translate(-19,-44)">${art}</g></g>`;
+    }
+  }
+
+  function render(svg, snap, {view = 'map', tick = 0, bodyEn = false, lines = [], wipe = false, theme = 'light', pensta = 'wave'} = {}) {
     th = THEMES[theme] || THEMES.light;
     const body = H - HEAD_H, height = view === 'both' ? H + body : H;
     svg.setAttribute('viewBox', `0 0 ${W} ${height}`);
@@ -267,13 +307,16 @@ const LoopView = (() => {
       svg.innerHTML = txt(160, 120, 'No Yamanote train data', 10, '#666', {anchor: 'middle'});
       return;
     }
+    if (!svg.firstElementChild?.classList.contains('loop-scene')) svg.innerHTML = '<g class="loop-scene"></g>';
+    const scene = svg.firstElementChild;
     // Body first: the header covers the top of the band
     const strip = view === 'map' ? '' : stripView(snap, bodyEn, lines, wipe);
-    svg.innerHTML = (view === 'both' ? `<g transform="translate(0,${body})">${strip}</g>` : strip)
+    scene.innerHTML = (view === 'both' ? `<g transform="translate(0,${body})">${strip}</g>` : strip)
       + (view === 'strip' ? '' : (view === 'both' ? bodyBg() : '') + mapView(snap, bodyEn) + (view === 'map' ? note(bodyEn, 6, 'start') : ''))
       + header(snap, tick);
-    const anim = svg.querySelector('animate');
+    const anim = scene.querySelector('animate');
     if (anim) anim.beginElement();
+    renderPensta(svg, snap.tracked, view, theme, pensta);
   }
 
   return { render, HEAD_H };
